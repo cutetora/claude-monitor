@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { collectWorkflows, WorkflowInfo } from "../data/workflows";
+import { collectUsage, UsageSummary } from "../data/usage";
 import { resolveClaudeDir } from "../data/paths";
 
 export class MonitorViewProvider implements vscode.WebviewViewProvider {
@@ -26,16 +27,19 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
   /** 集計しなおして WebView へ送る。 */
   refresh() {
     if (!this.view) return;
+    const dir = resolveClaudeDir();
     let workflows: WorkflowInfo[] = [];
+    let usage: UsageSummary | undefined;
     let error: string | undefined;
     try {
-      workflows = collectWorkflows(resolveClaudeDir());
+      workflows = collectWorkflows(dir);
+      usage = collectUsage(dir);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     }
     this.view.webview.postMessage({
       type: "data",
-      payload: { workflows, error, generatedAt: Date.now() },
+      payload: { workflows, usage, error, generatedAt: Date.now() },
     });
   }
 
@@ -68,6 +72,10 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     <span class="title">⚡ Claude Monitor</span>
     <button id="refresh" title="更新">⟳</button>
   </header>
+  <section id="usage">
+    <h2>使用量</h2>
+    <div id="usage-body"></div>
+  </section>
   <section id="workflows">
     <h2>実行中</h2>
     <div id="wf-running" class="list"></div>

@@ -315,6 +315,44 @@ h2.sec {
 .st-killed { color: var(--vscode-charts-orange, #d18616); }
 .st-running { color: var(--vscode-charts-green, #3fb950); }
 
+/* --- 使用量カード --- */
+.usage-card {
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.25));
+  border-radius: 6px;
+  padding: 8px;
+  margin-bottom: 8px;
+}
+.usage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 12px;
+  font-weight: 600;
+}
+.usage-head b {
+  font-size: 13px;
+}
+.usage-sub {
+  font-size: 10px;
+  opacity: 0.6;
+  margin-top: 2px;
+}
+.usage-break {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 10px;
+  opacity: 0.8;
+  margin-top: 6px;
+}
+.usage-models {
+  font-size: 10px;
+  opacity: 0.65;
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--vscode-panel-border, rgba(128, 128, 128, 0.2));
+}
+
 footer {
   padding: 6px 10px;
   font-size: 10px;

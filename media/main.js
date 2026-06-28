@@ -9,6 +9,7 @@
   const oldCount = document.getElementById("wf-old-count");
   const oldList = document.getElementById("wf-old");
   const detail = document.getElementById("wf-detail");
+  const usageBody = document.getElementById("usage-body");
   const statusEl = document.getElementById("status");
 
   const RECENT_N = 8; // 直近これ件数は常時タイル表示、残りは「古い履歴」へ畳む
@@ -185,6 +186,51 @@
       rows + phases;
   }
 
+  // ---- 使用量 ----
+  function shortModel(m) {
+    return String(m)
+      .replace(/^claude-/, "")
+      .replace(/-\d{8}$/, "")
+      .replace(/\[1m\]$/, "");
+  }
+  function bucketBlock(title, b, sub) {
+    if (!b) return "";
+    const models = Object.entries(b.byModel || {})
+      .sort((a, c) => c[1] - a[1])
+      .map(([m, v]) => `${esc(shortModel(m))} ${fmtTokens(v)}`)
+      .join(" · ");
+    return (
+      `<div class="usage-card">` +
+      `<div class="usage-head"><span>${esc(title)}</span><b>${fmtTokens(b.total)}</b></div>` +
+      (sub ? `<div class="usage-sub">${esc(sub)}</div>` : "") +
+      `<div class="usage-break">` +
+      `<span>in ${fmtTokens(b.input)}</span>` +
+      `<span>out ${fmtTokens(b.output)}</span>` +
+      `<span>cache作 ${fmtTokens(b.cacheWrite)}</span>` +
+      `<span>cache読 ${fmtTokens(b.cacheRead)}</span>` +
+      `</div>` +
+      (models ? `<div class="usage-models">${models}</div>` : "") +
+      `</div>`
+    );
+  }
+  function renderUsage(u) {
+    if (!u) { usageBody.innerHTML = `<div class="empty-msg">集計中…</div>`; return; }
+    // 5h窓のリセット目安: 最古エントリ + 5h
+    let resetSub = "";
+    if (u.oldestInWindowMs) {
+      const resetAt = u.oldestInWindowMs + 5 * 3600 * 1000;
+      const left = resetAt - Date.now();
+      if (left > 0) {
+        const h = Math.floor(left / 3600000);
+        const m = Math.floor((left % 3600000) / 60000);
+        resetSub = "最古分のリセットまで 約" + (h > 0 ? h + "時間" : "") + m + "分";
+      }
+    }
+    usageBody.innerHTML =
+      bucketBlock("5時間窓", u.window5h, resetSub) +
+      bucketBlock("週間 (直近7日)", u.weekly, "");
+  }
+
   function render(workflows) {
     const running = workflows.filter((w) => w.status === "running");
     const done = workflows.filter((w) => w.status !== "running");
@@ -196,7 +242,8 @@
   window.addEventListener("message", (event) => {
     const msg = event.data;
     if (msg.type === "data") {
-      const { workflows, error, generatedAt } = msg.payload;
+      const { workflows, usage, error, generatedAt } = msg.payload;
+      renderUsage(usage);
       render(workflows || []);
       const t = new Date(generatedAt).toLocaleTimeString();
       const running = (workflows || []).filter((w) => w.status === "running").length;
