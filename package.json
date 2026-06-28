@@ -5,6 +5,10 @@
   "version": "0.1.0",
   "publisher": "cutetora",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "local:claude-monitor"
+  },
   "engines": {
     "vscode": "^1.90.0"
   },
