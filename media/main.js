@@ -1,63 +1,80 @@
 (function () {
   const vscode = acquireVsCodeApi();
   const runningList = document.getElementById("wf-running");
-  const doneWrap = document.getElementById("wf-done-wrap");
-  const doneToggle = document.getElementById("wf-done-toggle");
-  const doneBody = document.getElementById("wf-done-body");
-  const doneCaret = document.getElementById("wf-done-caret");
-  const doneCount = document.getElementById("wf-done-count");
-  const tiles = document.getElementById("wf-tiles");
+  const recent = document.getElementById("wf-recent");
+  const recentCount = document.getElementById("wf-recent-count");
+  const oldWrap = document.getElementById("wf-old-wrap");
+  const oldToggle = document.getElementById("wf-old-toggle");
+  const oldCaret = document.getElementById("wf-old-caret");
+  const oldCount = document.getElementById("wf-old-count");
+  const oldList = document.getElementById("wf-old");
   const detail = document.getElementById("wf-detail");
   const statusEl = document.getElementById("status");
 
-  // 折りたたみ状態と選択中タイルを永続化
+  const RECENT_N = 8; // 直近これ件数は常時タイル表示、残りは「古い履歴」へ畳む
+
   const prev = vscode.getState() || {};
-  let doneOpen = !!prev.doneOpen;
+  let oldOpen = !!prev.oldOpen;
   let selectedId = prev.selectedId || null;
-  let lastDone = []; // 直近の完了WF配列（詳細描画用）
+  let allDone = []; // 完了系（running以外）の全配列
 
   document.getElementById("refresh").addEventListener("click", () => {
     vscode.postMessage({ type: "refresh" });
   });
 
-  doneToggle.addEventListener("click", () => {
-    doneOpen = !doneOpen;
+  oldToggle.addEventListener("click", () => {
+    oldOpen = !oldOpen;
     saveState();
-    applyDoneOpen();
+    applyOldOpen();
   });
 
   function saveState() {
-    vscode.setState({ doneOpen, selectedId });
+    vscode.setState({ oldOpen, selectedId });
   }
-
-  function applyDoneOpen() {
-    doneBody.style.display = doneOpen ? "block" : "none";
-    doneCaret.textContent = doneOpen ? "▾" : "▸";
+  function applyOldOpen() {
+    oldList.style.display = oldOpen ? "flex" : "none";
+    oldCaret.textContent = oldOpen ? "▾" : "▸";
   }
 
   function esc(s) {
     return String(s).replace(/[&<>"']/g, (c) => ({
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;",
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
     }[c]));
   }
-
   function timeStr(ms) {
-    try {
-      return new Date(ms).toLocaleString();
-    } catch (e) {
-      return "";
-    }
+    try { return new Date(ms).toLocaleString(); } catch (e) { return ""; }
   }
-
-  function badges(wf) {
-    let h = "";
-    if (wf.refused > 0) h += `<span class="warn">refused ${wf.refused}</span>`;
-    if (wf.errored > 0) h += `<span class="err">error ${wf.errored}</span>`;
-    return h;
+  function relTime(ms) {
+    const diff = Date.now() - ms;
+    const m = Math.floor(diff / 60000);
+    if (m < 1) return "たった今";
+    if (m < 60) return m + "分前";
+    const h = Math.floor(m / 60);
+    if (h < 24) return h + "時間前";
+    const d = Math.floor(h / 24);
+    if (d < 30) return d + "日前";
+    return Math.floor(d / 30) + "ヶ月前";
+  }
+  function fmtTokens(n) {
+    if (n >= 1e6) return (n / 1e6).toFixed(1) + "M";
+    if (n >= 1e3) return (n / 1e3).toFixed(0) + "k";
+    return String(n);
+  }
+  function fmtDur(ms) {
+    const s = Math.round(ms / 1000);
+    if (s < 60) return s + "s";
+    const m = Math.floor(s / 60);
+    return m + "m" + (s % 60) + "s";
+  }
+  // 状態 → 表示クラス/ラベル
+  function statusMeta(st) {
+    switch (st) {
+      case "running": return { cls: "running", label: "実行中" };
+      case "completed": return { cls: "done", label: "完了" };
+      case "failed": return { cls: "failed", label: "失敗" };
+      case "killed": return { cls: "killed", label: "中断" };
+      default: return { cls: "empty", label: "不明" };
+    }
   }
 
   // ---- 実行中: 縦カード ----
@@ -73,80 +90,65 @@
     for (const wf of items) {
       const card = document.createElement("div");
       card.className = "wf running";
-
-      const head = document.createElement("div");
-      head.className = "wf-head";
-      head.innerHTML =
+      card.innerHTML =
+        `<div class="wf-head">` +
         `<span class="dot running"></span>` +
-        `<span class="wf-id" title="${esc(wf.id)}">${esc(wf.id)}</span>` +
-        `<span class="wf-proj" title="${esc(wf.projectDir)}">${esc(wf.projectDir)}</span>`;
-      card.appendChild(head);
-
-      const bar = document.createElement("div");
-      bar.className = "bar";
-      const fill = document.createElement("span");
-      fill.style.width = wf.percent + "%";
-      bar.appendChild(fill);
-      card.appendChild(bar);
-
-      const meta = document.createElement("div");
-      meta.className = "meta";
-      meta.innerHTML =
-        `<span>実行中 ${wf.running}</span>` +
-        `<span>${wf.finished}/${wf.started} (${wf.percent}%)</span>` +
-        badges(wf);
-      card.appendChild(meta);
-
+        `<span class="wf-name" title="${esc(wf.name)}">${esc(wf.name)}</span>` +
+        `<span class="wf-proj" title="${esc(wf.projectDir)}">${esc(wf.projectDir)}</span>` +
+        `</div>` +
+        (wf.summary ? `<div class="wf-sum">${esc(wf.summary)}</div>` : "") +
+        `<div class="bar"><span style="width:${wf.percent}%"></span></div>` +
+        `<div class="meta"><span>${wf.finished}/${wf.total} agents (${wf.percent}%)</span>` +
+        `<span>${fmtTokens(wf.totalTokens)} tok</span></div>`;
       runningList.appendChild(card);
     }
   }
 
-  // ---- 完了: 四角タイルを横並び ----
-  function renderTiles(items) {
-    lastDone = items;
-    tiles.innerHTML = "";
-    doneCount.textContent = items.length;
-    doneWrap.style.display = items.length === 0 ? "none" : "block";
+  // ---- 完了: 名前付き四角タイル ----
+  function makeTile(wf) {
+    const sm = statusMeta(wf.status);
+    const tile = document.createElement("button");
+    tile.className = "tile " + sm.cls + (wf.id === selectedId ? " selected" : "");
+    tile.title = wf.name + "  (" + sm.label + " / " + wf.projectDir + ")";
+    tile.innerHTML =
+      `<span class="tile-top"><span class="dot ${sm.cls}"></span>` +
+      `<span class="tile-name">${esc(wf.name)}</span></span>` +
+      `<span class="tile-sub">${esc(relTime(wf.timeMs))}</span>`;
+    tile.addEventListener("click", () => selectTile(wf.id));
+    return tile;
+  }
 
-    // 選択中IDが消えたらクリア
+  function renderTiles(items) {
+    allDone = items;
     if (selectedId && !items.some((w) => w.id === selectedId)) {
       selectedId = null;
       saveState();
     }
+    const recentItems = items.slice(0, RECENT_N);
+    const oldItems = items.slice(RECENT_N);
 
-    for (const wf of items) {
-      const tile = document.createElement("button");
-      tile.className =
-        "tile " + (wf.status === "empty" ? "empty" : "done") +
-        (wf.id === selectedId ? " selected" : "");
-      tile.title = wf.id + " / " + wf.projectDir;
-      const flag =
-        wf.errored > 0 ? `<span class="tile-flag err">!</span>` :
-        wf.refused > 0 ? `<span class="tile-flag warn">⊘</span>` : "";
-      tile.innerHTML =
-        `<span class="dot ${wf.status === "empty" ? "empty" : "done"}"></span>` +
-        `<span class="tile-id">${esc(shortId(wf.id))}</span>` +
-        flag;
-      tile.addEventListener("click", () => selectTile(wf.id));
-      tiles.appendChild(tile);
+    recent.innerHTML = "";
+    recentCount.textContent = items.length;
+    for (const wf of recentItems) recent.appendChild(makeTile(wf));
+    if (recentItems.length === 0) {
+      const d = document.createElement("div");
+      d.className = "empty-msg";
+      d.textContent = "完了したワークフローはありません。";
+      recent.appendChild(d);
     }
+
+    oldList.innerHTML = "";
+    oldCount.textContent = oldItems.length;
+    oldWrap.style.display = oldItems.length === 0 ? "none" : "block";
+    for (const wf of oldItems) oldList.appendChild(makeTile(wf));
+
     renderDetail();
   }
 
-  function shortId(id) {
-    // wf_3e56fe99-34f -> 3e56fe99
-    const m = String(id).replace(/^wf_/, "");
-    return m.length > 10 ? m.slice(0, 10) : m;
-  }
-
   function selectTile(id) {
-    selectedId = selectedId === id ? null : id; // 再クリックで閉じる
+    selectedId = selectedId === id ? null : id;
     saveState();
-    // タイルの選択状態を更新
-    for (const el of tiles.querySelectorAll(".tile")) {
-      el.classList.remove("selected");
-    }
-    renderTiles(lastDone);
+    renderTiles(allDone);
   }
 
   function renderDetail() {
@@ -155,31 +157,40 @@
       detail.innerHTML = "";
       return;
     }
-    const wf = lastDone.find((w) => w.id === selectedId);
-    if (!wf) {
-      detail.style.display = "none";
-      return;
+    const wf = allDone.find((w) => w.id === selectedId);
+    if (!wf) { detail.style.display = "none"; return; }
+    const sm = statusMeta(wf.status);
+    let rows =
+      `<div class="detail-row"><span>プロジェクト</span><b>${esc(wf.projectDir)}</b></div>` +
+      `<div class="detail-row"><span>状態</span><b class="st-${sm.cls}">${sm.label}</b></div>` +
+      `<div class="detail-row"><span>エージェント</span><b>${wf.finished}/${wf.total} (${wf.percent}%)</b></div>` +
+      `<div class="detail-row"><span>トークン</span><b>${fmtTokens(wf.totalTokens)}</b></div>` +
+      `<div class="detail-row"><span>ツール呼出</span><b>${wf.totalToolCalls}</b></div>` +
+      (wf.durationMs ? `<div class="detail-row"><span>所要</span><b>${fmtDur(wf.durationMs)}</b></div>` : "") +
+      (wf.model ? `<div class="detail-row"><span>モデル</span><b>${esc(wf.model)}</b></div>` : "") +
+      `<div class="detail-row"><span>時刻</span><b>${esc(timeStr(wf.timeMs))}</b></div>`;
+    let phases = "";
+    if (wf.phases && wf.phases.length) {
+      phases =
+        `<div class="detail-phases">フェーズ: ` +
+        wf.phases.map((p) => `<span class="phase-chip">${esc(p.title)}</span>`).join("") +
+        `</div>`;
     }
     detail.style.display = "block";
     detail.innerHTML =
-      `<div class="detail-head">` +
-      `<span class="dot ${wf.status === "empty" ? "empty" : "done"}"></span>` +
-      `<span class="wf-id">${esc(wf.id)}</span>` +
-      `</div>` +
-      `<div class="detail-row"><span>プロジェクト</span><b>${esc(wf.projectDir)}</b></div>` +
-      `<div class="detail-row"><span>状態</span><b>${wf.status === "empty" ? "空" : "完了"}</b></div>` +
-      `<div class="detail-row"><span>エージェント</span><b>${wf.finished}/${wf.started} (${wf.percent}%)</b></div>` +
-      `<div class="detail-row"><span>refused</span><b>${wf.refused}</b></div>` +
-      `<div class="detail-row"><span>error</span><b>${wf.errored}</b></div>` +
-      `<div class="detail-row"><span>最終更新</span><b>${esc(timeStr(wf.mtimeMs))}</b></div>`;
+      `<div class="detail-head"><span class="dot ${sm.cls}"></span>` +
+      `<span class="wf-name">${esc(wf.name)}</span>` +
+      `<span class="wf-id-mini">${esc(wf.id)}</span></div>` +
+      (wf.summary ? `<div class="detail-sum">${esc(wf.summary)}</div>` : "") +
+      rows + phases;
   }
 
   function render(workflows) {
     const running = workflows.filter((w) => w.status === "running");
-    const finished = workflows.filter((w) => w.status !== "running");
+    const done = workflows.filter((w) => w.status !== "running");
     renderRunning(running);
-    renderTiles(finished);
-    applyDoneOpen();
+    renderTiles(done);
+    applyOldOpen();
   }
 
   window.addEventListener("message", (event) => {
@@ -195,6 +206,6 @@
     }
   });
 
-  applyDoneOpen();
+  applyOldOpen();
   vscode.postMessage({ type: "refresh" });
 })();

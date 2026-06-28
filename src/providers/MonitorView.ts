@@ -71,17 +71,20 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
   <section id="workflows">
     <h2>実行中</h2>
     <div id="wf-running" class="list"></div>
-    <div id="wf-done-wrap">
-      <button id="wf-done-toggle" class="done-toggle">
-        <span id="wf-done-caret">▸</span>
-        <span>完了・履歴</span>
-        <span id="wf-done-count" class="count-badge">0</span>
+
+    <h2 class="sec">完了 <span id="wf-recent-count" class="count-badge">0</span></h2>
+    <div id="wf-recent" class="tiles"></div>
+
+    <div id="wf-old-wrap">
+      <button id="wf-old-toggle" class="done-toggle">
+        <span id="wf-old-caret">▸</span>
+        <span>古い履歴</span>
+        <span id="wf-old-count" class="count-badge">0</span>
       </button>
-      <div id="wf-done-body" style="display:none">
-        <div id="wf-tiles" class="tiles"></div>
-        <div id="wf-detail" class="detail" style="display:none"></div>
-      </div>
+      <div id="wf-old" class="tiles" style="display:none"></div>
     </div>
+
+    <div id="wf-detail" class="detail" style="display:none"></div>
   </section>
   <footer id="status"></footer>
   <script nonce="${nonce}" src="${scriptUri}"></script>

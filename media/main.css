@@ -82,6 +82,26 @@ h2 {
 .dot.empty {
   background: var(--vscode-descriptionForeground, #888);
 }
+.dot.failed {
+  background: var(--vscode-errorForeground, #f14c4c);
+}
+.dot.killed {
+  background: var(--vscode-charts-orange, #d18616);
+}
+
+.wf-name {
+  font-weight: 600;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wf-sum {
+  font-size: 11px;
+  opacity: 0.75;
+  margin-bottom: 6px;
+  line-height: 1.3;
+}
 
 .wf-id {
   font-family: var(--vscode-editor-font-family, monospace);
@@ -170,7 +190,14 @@ h2 {
   letter-spacing: 0;
 }
 
-/* 完了: 四角タイルを横並び */
+h2.sec {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 完了: 名前付きの小さめ四角タイルを横並び（flex-wrap） */
 .tiles {
   display: flex;
   flex-wrap: wrap;
@@ -180,16 +207,19 @@ h2 {
 
 .tile {
   display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 8px;
+  flex-direction: column;
+  gap: 3px;
+  width: 96px;            /* 横幅は大きくせず正方形寄りに固定 */
+  min-height: 44px;
+  padding: 6px 7px;
   border-radius: 6px;
   border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.3));
+  border-left-width: 3px;
   background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.08));
   color: var(--vscode-foreground);
   cursor: pointer;
-  font-size: 11px;
-  line-height: 1.2;
+  text-align: left;
+  overflow: hidden;
 }
 .tile:hover {
   background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.18));
@@ -198,17 +228,30 @@ h2 {
   border-color: var(--vscode-focusBorder, #519aba);
   background: var(--vscode-list-activeSelectionBackground, rgba(81, 154, 186, 0.25));
 }
-.tile-id {
-  font-family: var(--vscode-editor-font-family, monospace);
+/* 状態を左ボーダー色で一目で */
+.tile.done { border-left-color: var(--vscode-charts-blue, #519aba); }
+.tile.failed { border-left-color: var(--vscode-errorForeground, #f14c4c); }
+.tile.killed { border-left-color: var(--vscode-charts-orange, #d18616); }
+.tile.empty { border-left-color: var(--vscode-descriptionForeground, #888); }
+
+.tile-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
 }
-.tile-flag {
-  font-weight: 700;
+.tile-name {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.tile-flag.warn {
-  color: var(--vscode-charts-yellow, #d7a942);
-}
-.tile-flag.err {
-  color: var(--vscode-errorForeground, #f14c4c);
+.tile-sub {
+  font-size: 9px;
+  opacity: 0.6;
+  white-space: nowrap;
 }
 
 /* タイルクリックで出る詳細 */
@@ -241,6 +284,36 @@ h2 {
   font-weight: 600;
   text-align: right;
 }
+.detail-sum {
+  font-size: 11px;
+  opacity: 0.85;
+  margin-bottom: 8px;
+  line-height: 1.35;
+}
+.wf-id-mini {
+  margin-left: auto;
+  font-size: 9px;
+  opacity: 0.5;
+  font-family: var(--vscode-editor-font-family, monospace);
+}
+.detail-phases {
+  margin-top: 8px;
+  font-size: 10px;
+  opacity: 0.75;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.phase-chip {
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: var(--vscode-badge-background, rgba(128, 128, 128, 0.25));
+}
+.st-done { color: var(--vscode-charts-blue, #519aba); }
+.st-failed { color: var(--vscode-errorForeground, #f14c4c); }
+.st-killed { color: var(--vscode-charts-orange, #d18616); }
+.st-running { color: var(--vscode-charts-green, #3fb950); }
 
 footer {
   padding: 6px 10px;

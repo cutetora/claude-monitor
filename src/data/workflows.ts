@@ -2,123 +2,148 @@ import * as fs from "fs";
 import * as path from "path";
 
 /**
- * ワークフロー進捗の集計。
+ * ワークフロー情報の集計。
  *
- * データ源（実地調査で確認済み）:
- *   ~/.claude/projects/<proj>/<session>/subagents/workflows/<wf_id>/
- *     ├ journal.jsonl   各行 {type:"started"|"result", key, agentId, result?}
- *     ├ agent-<id>.jsonl       各サブエージェントの会話ログ
- *     └ agent-<id>.meta.json   {agentType:"workflow-subagent"}
+ * データ源（実地調査で確認済み・最良の一次情報）:
+ *   ~/.claude/projects/<proj>/<session>/workflows/wf_*.json
+ *     1ワークフロー1ファイルの記録。人間可読な名前・要約・状態・規模を含む:
+ *       workflowName  例 "rp-refusal-isolation"  ← タイルに出す識別名
+ *       summary       例 "/rp が露骨指示を拒否する原因を切り分ける"
+ *       status        "running" | "completed" | "failed" | "killed"
+ *       agentCount, durationMs, totalTokens, totalToolCalls, defaultModel
+ *       timestamp(ISO) / startTime(ms)
+ *       phases: [{title, detail}]
+ *       workflowProgress: [{type:"workflow_agent", state:"done"|"running"|...}]
  *
- * journal の started 件数 = 起動したエージェント数、
- * result 件数 = 完了したエージェント数。
- * running = started - result（まだ result が来ていないもの）。
- * ワークフロー全体が「実行中」かどうかは running>0 で判定する。
+ * 注意: 同じ <session> 配下に subagents/workflows/<wf_id>/journal.jsonl もあるが、
+ *       そちらは「ディレクトリ」。ここで読むのは workflows 直下の .json ファイル。
  */
 
-export interface AgentResult {
-  agentId: string;
-  ran: boolean;
-  refused: boolean;
-  error: string;
-}
+export type WorkflowStatus =
+  | "running"
+  | "completed"
+  | "failed"
+  | "killed"
+  | "unknown";
 
 export interface WorkflowInfo {
-  id: string;            // wf_xxxx
-  projectDir: string;    // プロジェクト名（表示用）
-  started: number;
+  id: string; // runId (wf_xxxx)
+  name: string; // workflowName（無ければ id）
+  summary: string;
+  projectDir: string;
+  status: WorkflowStatus;
+  isRunning: boolean;
+  agentCount: number;
   finished: number;
-  running: number;
-  refused: number;
-  errored: number;
-  percent: number;       // 0..100（started=0 のときは 0）
-  mtimeMs: number;       // journal.jsonl の最終更新時刻
-  status: "running" | "done" | "empty";
+  total: number;
+  percent: number;
+  durationMs: number;
+  totalTokens: number;
+  totalToolCalls: number;
+  model: string;
+  phases: { title: string; detail?: string }[];
+  timeMs: number; // 並び替え用（完了/更新時刻）
 }
 
-interface JournalLine {
-  type?: string;
-  agentId?: string;
-  result?: {
-    ran?: boolean;
-    refused?: boolean;
-    error?: string;
-  };
+interface RawWorkflow {
+  runId?: string;
+  workflowName?: string;
+  summary?: string;
+  status?: string;
+  agentCount?: number;
+  durationMs?: number;
+  totalTokens?: number;
+  totalToolCalls?: number;
+  defaultModel?: string;
+  timestamp?: string;
+  startTime?: number;
+  phases?: { title: string; detail?: string }[];
+  workflowProgress?: Array<{ type?: string; state?: string }>;
 }
 
-function readJournal(journalPath: string): WorkflowInfo | null {
-  let text: string;
+function normStatus(s: string | undefined): WorkflowStatus {
+  switch (s) {
+    case "running":
+    case "completed":
+    case "failed":
+    case "killed":
+      return s;
+    default:
+      return "unknown";
+  }
+}
+
+function parseTimeMs(d: RawWorkflow, fallbackMtime: number): number {
+  if (typeof d.timestamp === "string") {
+    const t = Date.parse(d.timestamp);
+    if (!Number.isNaN(t)) return t;
+  }
+  if (typeof d.startTime === "number") return d.startTime;
+  return fallbackMtime;
+}
+
+function readWorkflowFile(file: string): WorkflowInfo | null {
+  let raw: RawWorkflow;
   let mtimeMs = 0;
   try {
-    const stat = fs.statSync(journalPath);
-    mtimeMs = stat.mtimeMs;
-    text = fs.readFileSync(journalPath, "utf8");
+    mtimeMs = fs.statSync(file).mtimeMs;
+    raw = JSON.parse(fs.readFileSync(file, "utf8"));
   } catch {
     return null;
   }
 
-  const startedIds = new Set<string>();
-  const finishedIds = new Set<string>();
-  let refused = 0;
-  let errored = 0;
+  const id = raw.runId || path.basename(file).replace(/\.json$/, "");
+  const status = normStatus(raw.status);
+  const isRunning = status === "running";
 
-  for (const raw of text.split("\n")) {
-    const line = raw.trim();
-    if (!line) continue;
-    let obj: JournalLine;
-    try {
-      obj = JSON.parse(line);
-    } catch {
-      continue; // 壊れた行（書き込み途中など）はスキップ
-    }
-    if (obj.type === "started" && obj.agentId) {
-      startedIds.add(obj.agentId);
-    } else if (obj.type === "result" && obj.agentId) {
-      finishedIds.add(obj.agentId);
-      if (obj.result?.refused) refused++;
-      if (obj.result?.error) errored++;
-    }
+  // 進捗: workflowProgress の workflow_agent エントリから done 数を数える
+  let total = raw.agentCount ?? 0;
+  let finished = 0;
+  const prog = raw.workflowProgress;
+  if (Array.isArray(prog)) {
+    const agents = prog.filter((p) => p.type === "workflow_agent");
+    if (agents.length > 0) total = agents.length;
+    finished = agents.filter((p) => p.state === "done").length;
   }
+  if (!isRunning && status !== "unknown") {
+    // 完了系は 100% 扱い（agentCount=0 の failed は 0/0）
+    finished = total;
+  }
+  const percent =
+    total > 0 ? Math.round((finished / total) * 100) : isRunning ? 0 : 100;
 
-  const started = startedIds.size;
-  const finished = finishedIds.size;
-  const running = Math.max(0, started - finished);
-  const percent = started === 0 ? 0 : Math.round((finished / started) * 100);
-
-  const wfDir = path.dirname(journalPath);
-  const id = path.basename(wfDir);
-  // .../<proj>/<session>/subagents/workflows/<wf_id>/journal.jsonl
-  // proj 名は subagents の2つ上
-  const parts = journalPath.split(path.sep);
-  const subIdx = parts.lastIndexOf("subagents");
-  const proj = subIdx >= 2 ? parts[subIdx - 2] : "";
-
-  let status: WorkflowInfo["status"];
-  if (started === 0) status = "empty";
-  else if (running > 0) status = "running";
-  else status = "done";
+  // path: projects/<proj>/<session>/workflows/<file>.json
+  const parts = file.split(path.sep);
+  const wfIdx = parts.lastIndexOf("workflows");
+  const projectDir = wfIdx >= 2 ? parts[wfIdx - 2] : "";
 
   return {
     id,
-    projectDir: proj,
-    started,
-    finished,
-    running,
-    refused,
-    errored,
-    percent,
-    mtimeMs,
+    name: raw.workflowName || id,
+    summary: raw.summary || "",
+    projectDir,
     status,
+    isRunning,
+    agentCount: raw.agentCount ?? total,
+    finished,
+    total,
+    percent,
+    durationMs: raw.durationMs ?? 0,
+    totalTokens: raw.totalTokens ?? 0,
+    totalToolCalls: raw.totalToolCalls ?? 0,
+    model: raw.defaultModel || "",
+    phases: Array.isArray(raw.phases) ? raw.phases : [],
+    timeMs: parseTimeMs(raw, mtimeMs),
   };
 }
 
-/** projects ルート配下の全 workflows/journal.jsonl を探して集計する。 */
+/** projects ルート配下の全 workflows/wf_*.json を集計する。 */
 export function collectWorkflows(claudeDir: string): WorkflowInfo[] {
   const projectsRoot = path.join(claudeDir, "projects");
-  const journals: string[] = [];
+  const files: string[] = [];
 
-  function walkForWorkflows(dir: string, depth: number) {
-    if (depth > 8) return;
+  function walk(dir: string, depth: number) {
+    if (depth > 7) return;
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -128,33 +153,32 @@ export function collectWorkflows(claudeDir: string): WorkflowInfo[] {
     for (const e of entries) {
       if (!e.isDirectory()) continue;
       const full = path.join(dir, e.name);
-      if (e.name === "workflows" && path.basename(dir) === "subagents") {
-        // workflows 配下の各 wf_* に journal.jsonl
-        let wfDirs: fs.Dirent[] = [];
+      if (e.name === "workflows") {
+        // workflows 直下の *.json ファイルのみ（subagents/workflows は dir なので除外される）
+        let inner: fs.Dirent[] = [];
         try {
-          wfDirs = fs.readdirSync(full, { withFileTypes: true });
+          inner = fs.readdirSync(full, { withFileTypes: true });
         } catch {
           /* ignore */
         }
-        for (const wf of wfDirs) {
-          if (wf.isDirectory()) {
-            const j = path.join(full, wf.name, "journal.jsonl");
-            if (fs.existsSync(j)) journals.push(j);
+        for (const f of inner) {
+          if (f.isFile() && f.name.endsWith(".json")) {
+            files.push(path.join(full, f.name));
           }
         }
       } else {
-        walkForWorkflows(full, depth + 1);
+        walk(full, depth + 1);
       }
     }
   }
 
-  walkForWorkflows(projectsRoot, 0);
+  walk(projectsRoot, 0);
 
-  const infos = journals
-    .map(readJournal)
+  const infos = files
+    .map(readWorkflowFile)
     .filter((w): w is WorkflowInfo => w !== null);
 
-  // 新しい（直近に動いた）ものを上に
-  infos.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  // 新しい順
+  infos.sort((a, b) => b.timeMs - a.timeMs);
   return infos;
 }
