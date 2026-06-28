@@ -1,0 +1,81 @@
+{
+  "name": "claude-monitor",
+  "displayName": "Claude Monitor",
+  "description": "Claude Code の使用量 / MCP / ワークフローをサイドバーで監視（完全ローカル・ネット送信ゼロ）",
+  "version": "0.1.0",
+  "publisher": "cutetora",
+  "private": true,
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "claudeMonitor",
+          "title": "Claude Monitor",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "claudeMonitor": [
+        {
+          "type": "webview",
+          "id": "claudeMonitor.view",
+          "name": "Monitor"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "claudeMonitor.refresh",
+        "title": "Claude Monitor: 更新",
+        "icon": "$(refresh)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "claudeMonitor.refresh",
+          "when": "view == claudeMonitor.view",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Claude Monitor",
+      "properties": {
+        "claudeMonitor.claudeDir": {
+          "type": "string",
+          "default": "",
+          "description": "~/.claude のパス（空なら自動でホーム配下を使用）"
+        },
+        "claudeMonitor.refreshDebounceMs": {
+          "type": "number",
+          "default": 1000,
+          "description": "ファイル変更後の再集計デバウンス(ms)"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsup",
+    "watch": "tsup --watch",
+    "vscode:prepublish": "npm run build"
+  },
+  "dependencies": {
+    "chokidar": "^3.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "@types/vscode": "^1.90.0",
+    "tsup": "^8.0.0",
+    "typescript": "^5.4.0"
+  }
+}
