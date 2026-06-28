@@ -23,6 +23,13 @@
     vscode.postMessage({ type: "refresh" });
   });
 
+  const calBtn = document.getElementById("calibrate");
+  if (calBtn) {
+    calBtn.addEventListener("click", () => {
+      vscode.postMessage({ type: "calibrate" });
+    });
+  }
+
   oldToggle.addEventListener("click", () => {
     oldOpen = !oldOpen;
     saveState();

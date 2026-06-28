@@ -197,6 +197,22 @@ h2.sec {
   gap: 6px;
 }
 
+.mini-btn {
+  margin-left: 8px;
+  font-size: 10px;
+  padding: 1px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--vscode-button-border, transparent);
+  background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.2));
+  color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
+  cursor: pointer;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.mini-btn:hover {
+  background: var(--vscode-button-secondaryHoverBackground, rgba(128, 128, 128, 0.35));
+}
+
 /* 完了: 名前付きの小さめ四角タイルを横並び（flex-wrap） */
 .tiles {
   display: flex;

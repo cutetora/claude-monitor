@@ -19,6 +19,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
 
     webviewView.webview.onDidReceiveMessage((msg) => {
       if (msg?.type === "refresh") this.refresh();
+      else if (msg?.type === "calibrate") this.handleCalibrate();
     });
 
     this.refresh();
@@ -47,6 +48,54 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
         generatedAt: Date.now(),
       },
     });
+  }
+
+  /**
+   * /usage の表示%を手入力してもらい、現在の集計トークンから推定上限を逆算して
+   * 設定に保存する（/usage は対話専用で自動取得できないため、これが現実的な較正）。
+   */
+  private async handleCalibrate() {
+    const dir = resolveClaudeDir();
+    let usage: UsageSummary;
+    try {
+      usage = collectUsage(dir);
+    } catch (e) {
+      vscode.window.showErrorMessage(
+        "Claude Monitor: 集計に失敗しました — " +
+          (e instanceof Error ? e.message : String(e))
+      );
+      return;
+    }
+    const cfg = vscode.workspace.getConfiguration("claudeMonitor");
+
+    const ask = async (label: string, used: number, key: string) => {
+      const v = await vscode.window.showInputBox({
+        title: `Claude Monitor 較正 — ${label}`,
+        prompt: `/usage に表示されている「${label}」の使用率(%)を入力（空でスキップ）。現在の集計: ${fmtTok(used)} tok`,
+        validateInput: (s) =>
+          !s.trim() || /^\d{1,3}(\.\d+)?$/.test(s.trim())
+            ? null
+            : "0〜100 の数値を入れてね",
+      });
+      if (v && v.trim()) {
+        const pct = parseFloat(v.trim());
+        if (pct > 0 && pct <= 100 && used > 0) {
+          const limit = Math.round(used / (pct / 100));
+          await cfg.update(key, limit, vscode.ConfigurationTarget.Global);
+          return limit;
+        }
+      }
+      return null;
+    };
+
+    const l5 = await ask("5時間窓", usage.window5h.total, "limit5hTokens");
+    const lw = await ask("週間", usage.weekly.total, "limitWeeklyTokens");
+    this.refresh();
+    if (l5 !== null || lw !== null) {
+      vscode.window.showInformationMessage(
+        "Claude Monitor: 推定上限を較正しました。"
+      );
+    }
   }
 
   private getHtml(webview: vscode.Webview): string {
@@ -79,7 +128,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     <button id="refresh" title="更新">⟳</button>
   </header>
   <section id="usage">
-    <h2>使用量</h2>
+    <h2>使用量 <button id="calibrate" class="mini-btn" title="/usage の%を入力して推定上限を較正">較正</button></h2>
     <div id="usage-body"></div>
   </section>
   <section id="workflows">
@@ -105,6 +154,13 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
 </body>
 </html>`;
   }
+}
+
+function fmtTok(n: number): string {
+  if (n >= 1e9) return (n / 1e9).toFixed(2) + "B";
+  if (n >= 1e6) return (n / 1e6).toFixed(1) + "M";
+  if (n >= 1e3) return (n / 1e3).toFixed(0) + "k";
+  return String(n);
 }
 
 function makeNonce(): string {
