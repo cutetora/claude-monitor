@@ -353,6 +353,53 @@ h2.sec {
   border-top: 1px dashed var(--vscode-panel-border, rgba(128, 128, 128, 0.2));
 }
 
+.rate-line {
+  font-size: 11px;
+  opacity: 0.85;
+  margin-bottom: 8px;
+}
+.rate-line b {
+  font-weight: 600;
+}
+
+/* 上限ゲージ */
+.bar.gauge {
+  margin: 6px 0 2px;
+  height: 10px;
+}
+.bar.gauge.ok > span {
+  background: var(--vscode-charts-green, #3fb950);
+}
+.bar.gauge.warn > span {
+  background: var(--vscode-charts-yellow, #d7a942);
+}
+.bar.gauge.danger > span {
+  background: var(--vscode-errorForeground, #f14c4c);
+}
+.gauge-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  opacity: 0.8;
+}
+.proj-row {
+  margin-top: 4px;
+  font-size: 11px;
+}
+.proj {
+  display: inline-block;
+}
+.proj.ok {
+  color: var(--vscode-charts-green, #3fb950);
+}
+.proj.warn {
+  color: var(--vscode-charts-yellow, #d7a942);
+}
+.proj.danger {
+  color: var(--vscode-errorForeground, #f14c4c);
+  font-weight: 600;
+}
+
 footer {
   padding: 6px 10px;
   font-size: 10px;

@@ -28,6 +28,13 @@ export function activate(context: vscode.ExtensionContext) {
   );
   watcher.start();
   context.subscriptions.push({ dispose: () => watcher.dispose() });
+
+  // 設定（推定上限など）変更時も即再描画
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("claudeMonitor")) provider.refresh();
+    })
+  );
 }
 
 export function deactivate() {}

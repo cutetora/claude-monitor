@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import { collectWorkflows, WorkflowInfo } from "../data/workflows";
 import { collectUsage, UsageSummary } from "../data/usage";
-import { resolveClaudeDir } from "../data/paths";
+import { resolveClaudeDir, resolveLimits } from "../data/paths";
 
 export class MonitorViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = "claudeMonitor.view";
@@ -39,7 +39,13 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     }
     this.view.webview.postMessage({
       type: "data",
-      payload: { workflows, usage, error, generatedAt: Date.now() },
+      payload: {
+        workflows,
+        usage,
+        limits: resolveLimits(),
+        error,
+        generatedAt: Date.now(),
+      },
     });
   }
 

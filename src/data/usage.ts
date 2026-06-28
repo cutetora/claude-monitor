@@ -27,6 +27,8 @@ export interface TokenBucket {
 export interface UsageSummary {
   window5h: TokenBucket;
   weekly: TokenBucket;
+  last1h: TokenBucket; // 直近1時間（消費レート算出用）
+  ratePerHour: number; // 直近1時間の総トークン = tokens/h
   oldestInWindowMs: number | null; // 5h窓内の最古エントリ（リセット目安に使う）
   generatedAt: number;
 }
@@ -66,11 +68,13 @@ function addLine(
 export function collectUsage(claudeDir: string): UsageSummary {
   const projectsRoot = path.join(claudeDir, "projects");
   const now = Date.now();
+  const win1h = now - 1 * 3600 * 1000;
   const win5h = now - 5 * 3600 * 1000;
   const win7d = now - 7 * 24 * 3600 * 1000;
 
   const window5h = emptyBucket();
   const weekly = emptyBucket();
+  const last1h = emptyBucket();
   let oldestInWindowMs: number | null = null;
 
   // 直近7日に更新された *.jsonl だけを対象にする
@@ -79,7 +83,14 @@ export function collectUsage(claudeDir: string): UsageSummary {
   try {
     projDirs = fs.readdirSync(projectsRoot, { withFileTypes: true });
   } catch {
-    return { window5h, weekly, oldestInWindowMs, generatedAt: now };
+    return {
+      window5h,
+      weekly,
+      last1h,
+      ratePerHour: 0,
+      oldestInWindowMs,
+      generatedAt: now,
+    };
   }
   for (const p of projDirs) {
     if (!p.isDirectory()) continue;
@@ -133,8 +144,16 @@ export function collectUsage(claudeDir: string): UsageSummary {
           oldestInWindowMs = t;
         }
       }
+      if (t >= win1h) addLine(last1h, model, u);
     }
   }
 
-  return { window5h, weekly, oldestInWindowMs, generatedAt: now };
+  return {
+    window5h,
+    weekly,
+    last1h,
+    ratePerHour: last1h.total,
+    oldestInWindowMs,
+    generatedAt: now,
+  };
 }

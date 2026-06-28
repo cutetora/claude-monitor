@@ -193,8 +193,55 @@
       .replace(/-\d{8}$/, "")
       .replace(/\[1m\]$/, "");
   }
-  function bucketBlock(title, b, sub) {
+  function fmtDuration(hours) {
+    if (!isFinite(hours)) return "—";
+    if (hours < 1 / 60) return "まもなく";
+    if (hours < 1) return Math.round(hours * 60) + "分";
+    if (hours < 48) {
+      const h = Math.floor(hours);
+      const m = Math.round((hours - h) * 60);
+      return h + "時間" + (m ? m + "分" : "");
+    }
+    return Math.floor(hours / 24) + "日";
+  }
+
+  // 上限ゲージ + 「このペースで到達まで」予測（ローリング窓の定常状態モデル）
+  function gauge(used, limit, windowHours, rate) {
+    if (!limit || limit <= 0) {
+      return `<div class="usage-sub">上限未設定（設定で推定値を入れるとゲージ表示）</div>`;
+    }
+    const pct = Math.min(100, Math.round((used / limit) * 100));
+    const over = used >= limit;
+    const cls = pct >= 90 ? "danger" : pct >= 70 ? "warn" : "ok";
+
+    // 予測: このレートを維持した場合、ローリング窓は rate×windowHours で頭打ち。
+    let proj;
+    if (over) {
+      proj = `<span class="proj danger">上限到達中</span>`;
+    } else if (!rate || rate <= 0) {
+      proj = `<span class="proj">直近の消費なし（このペースなら上限に達しない）</span>`;
+    } else {
+      const steady = rate * windowHours; // 定常状態での窓充填量
+      if (steady <= limit) {
+        proj =
+          `<span class="proj ok">現ペース維持なら上限内` +
+          `（約${fmtTokens(Math.round(steady))}で頭打ち / 上限の${Math.round((steady / limit) * 100)}%）</span>`;
+      } else {
+        // 上限を超えるペース → 現在値から線形近似で到達時間
+        const hoursLeft = (limit - used) / rate;
+        proj = `<span class="proj danger">このペースで約${fmtDuration(hoursLeft)}後に上限</span>`;
+      }
+    }
+    return (
+      `<div class="bar gauge ${cls}"><span style="width:${pct}%"></span></div>` +
+      `<div class="gauge-row"><span>${fmtTokens(used)} / ~${fmtTokens(limit)}</span><span>${pct}%</span></div>` +
+      `<div class="proj-row">${proj}</div>`
+    );
+  }
+
+  function bucketBlock(title, b, opts) {
     if (!b) return "";
+    opts = opts || {};
     const models = Object.entries(b.byModel || {})
       .sort((a, c) => c[1] - a[1])
       .map(([m, v]) => `${esc(shortModel(m))} ${fmtTokens(v)}`)
@@ -202,7 +249,8 @@
     return (
       `<div class="usage-card">` +
       `<div class="usage-head"><span>${esc(title)}</span><b>${fmtTokens(b.total)}</b></div>` +
-      (sub ? `<div class="usage-sub">${esc(sub)}</div>` : "") +
+      (opts.sub ? `<div class="usage-sub">${esc(opts.sub)}</div>` : "") +
+      (opts.gauge || "") +
       `<div class="usage-break">` +
       `<span>in ${fmtTokens(b.input)}</span>` +
       `<span>out ${fmtTokens(b.output)}</span>` +
@@ -213,22 +261,29 @@
       `</div>`
     );
   }
-  function renderUsage(u) {
+
+  function renderUsage(u, limits) {
     if (!u) { usageBody.innerHTML = `<div class="empty-msg">集計中…</div>`; return; }
-    // 5h窓のリセット目安: 最古エントリ + 5h
+    limits = limits || {};
+    const rate = u.ratePerHour || 0;
+
     let resetSub = "";
     if (u.oldestInWindowMs) {
-      const resetAt = u.oldestInWindowMs + 5 * 3600 * 1000;
-      const left = resetAt - Date.now();
-      if (left > 0) {
-        const h = Math.floor(left / 3600000);
-        const m = Math.floor((left % 3600000) / 60000);
-        resetSub = "最古分のリセットまで 約" + (h > 0 ? h + "時間" : "") + m + "分";
-      }
+      const left = u.oldestInWindowMs + 5 * 3600 * 1000 - Date.now();
+      if (left > 0) resetSub = "最古分のリセットまで 約" + fmtDuration(left / 3600000);
     }
+
+    const rateLine = `<div class="rate-line">消費レート: <b>${fmtTokens(rate)}/時</b>（直近1時間）</div>`;
+
     usageBody.innerHTML =
-      bucketBlock("5時間窓", u.window5h, resetSub) +
-      bucketBlock("週間 (直近7日)", u.weekly, "");
+      rateLine +
+      bucketBlock("5時間窓", u.window5h, {
+        sub: resetSub,
+        gauge: gauge(u.window5h.total, limits.limit5h, 5, rate),
+      }) +
+      bucketBlock("週間 (直近7日)", u.weekly, {
+        gauge: gauge(u.weekly.total, limits.limitWeekly, 7 * 24, rate),
+      });
   }
 
   function render(workflows) {
@@ -242,8 +297,8 @@
   window.addEventListener("message", (event) => {
     const msg = event.data;
     if (msg.type === "data") {
-      const { workflows, usage, error, generatedAt } = msg.payload;
-      renderUsage(usage);
+      const { workflows, usage, limits, error, generatedAt } = msg.payload;
+      renderUsage(usage, limits);
       render(workflows || []);
       const t = new Date(generatedAt).toLocaleTimeString();
       const running = (workflows || []).filter((w) => w.status === "running").length;
