@@ -35,7 +35,12 @@ export class ClaudeWatcher {
             return;
           }
           const base = path.basename(filename.toString());
-          if (base === "journal.jsonl" || base.endsWith(".meta.json")) {
+          // 完了の権威ファイル wf_*.json / 実行中の即時シグナル journal.jsonl
+          if (
+            base === "journal.jsonl" ||
+            base.endsWith(".meta.json") ||
+            (base.startsWith("wf_") && base.endsWith(".json"))
+          ) {
             this.fire();
           }
         }
