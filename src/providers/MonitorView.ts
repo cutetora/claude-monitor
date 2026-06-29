@@ -5,6 +5,7 @@ import { collectMcp, McpSummary } from "../data/mcp";
 import { estimateCost } from "../data/cost";
 import { collectRecentProjects, RecentProject } from "../data/projects";
 import { collectPlan, PlanInfo } from "../data/plan";
+import { computeAutoLimits, AutoLimits } from "../data/autolimit";
 import {
   loadTodos,
   saveTodos,
@@ -20,8 +21,24 @@ import { resolveClaudeDir, resolveLimits, resolveCostConfig } from "../data/path
 export class MonitorViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = "claudeMonitor.view";
   private view?: vscode.WebviewView;
+  private autoCache?: AutoLimits;
+  private autoCalcMs = 0;
 
   constructor(private readonly extensionUri: vscode.Uri) {}
+
+  /** 自動上限（実績ピーク）。重いので10分キャッシュ。 */
+  private getAutoLimits(dir: string): AutoLimits {
+    const now = Date.now();
+    if (!this.autoCache || now - this.autoCalcMs > 10 * 60 * 1000) {
+      try {
+        this.autoCache = computeAutoLimits(dir);
+      } catch {
+        this.autoCache = { auto5h: 0, autoWeekly: 0 };
+      }
+      this.autoCalcMs = now;
+    }
+    return this.autoCache;
+  }
 
   resolveWebviewView(webviewView: vscode.WebviewView) {
     this.view = webviewView;
@@ -68,6 +85,16 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     }
+    // 上限: 手動較正値があればそれ、無ければ自動推定(実績ピーク)
+    const manual = resolveLimits();
+    const auto = this.getAutoLimits(dir);
+    const limits = {
+      limit5h: manual.limit5h > 0 ? manual.limit5h : auto.auto5h,
+      limitWeekly: manual.limitWeekly > 0 ? manual.limitWeekly : auto.autoWeekly,
+      auto5h: manual.limit5h <= 0,
+      autoWeekly: manual.limitWeekly <= 0,
+    };
+
     const costCfg = resolveCostConfig();
     let cost: { window5h: number | null; weekly: number | null } | undefined;
     if (usage && costCfg.showCost) {
@@ -87,7 +114,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
         todos,
         plan,
         currentProject: currentProjectPath(),
-        limits: resolveLimits(),
+        limits,
         error,
         generatedAt: Date.now(),
       },

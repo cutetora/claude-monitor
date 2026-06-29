@@ -352,10 +352,13 @@
   }
 
   // 上限ゲージ + 「このペースで到達まで」予測（ローリング窓の定常状態モデル）
-  function gauge(used, limit, windowHours, rate) {
+  function gauge(used, limit, windowHours, rate, isAuto) {
     if (!limit || limit <= 0) {
-      return `<div class="usage-sub">上限未設定（設定で推定値を入れるとゲージ表示）</div>`;
+      return `<div class="usage-sub">上限の推定材料がまだありません（使うほど自動で精度UP）</div>`;
     }
+    const basis = isAuto
+      ? `<span class="limit-basis" title="過去ログの実績ピークから自動推定。較正ボタンで上書き可">自動</span>`
+      : `<span class="limit-basis calibrated" title="較正済み(/usageの%から)">較正済</span>`;
     const pct = Math.min(100, Math.round((used / limit) * 100));
     const over = used >= limit;
     const cls = pct >= 90 ? "danger" : pct >= 70 ? "warn" : "ok";
@@ -380,7 +383,7 @@
     }
     return (
       `<div class="bar gauge ${cls}"><span data-w="${pct}"></span></div>` +
-      `<div class="gauge-row"><span>${fmtTokens(used)} / ~${fmtTokens(limit)}</span><span>${pct}%</span></div>` +
+      `<div class="gauge-row"><span>${fmtTokens(used)} / ~${fmtTokens(limit)} ${basis}</span><span>${pct}%</span></div>` +
       `<div class="proj-row">${proj}</div>`
     );
   }
@@ -471,11 +474,11 @@
       bucketBlock("5時間窓", u.window5h, {
         sub: resetSub,
         cost: cost.window5h,
-        gauge: gauge(u.window5h.effective, limits.limit5h, 5, rate),
+        gauge: gauge(u.window5h.effective, limits.limit5h, 5, rate, limits.auto5h),
       }) +
       bucketBlock("週間 (直近7日)", u.weekly, {
         cost: cost.weekly,
-        gauge: gauge(u.weekly.effective, limits.limitWeekly, 7 * 24, rate),
+        gauge: gauge(u.weekly.effective, limits.limitWeekly, 7 * 24, rate, limits.autoWeekly),
       });
     applyBarWidths(usageBody);
   }

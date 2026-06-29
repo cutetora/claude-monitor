@@ -67,13 +67,13 @@
         },
         "claudeMonitor.limit5hTokens": {
           "type": "number",
-          "default": 30000000,
-          "description": "5時間窓の推定上限（実効トークン=cache読込除く in+out+cache作。要較正・0でゲージ非表示）。較正ボタンで /usage の%から自動設定するのが確実"
+          "default": 0,
+          "description": "5時間窓の上限（実効トークン）。0=自動推定(過去ログの実績ピーク)。較正ボタンで上書きすると手動値が優先"
         },
         "claudeMonitor.limitWeeklyTokens": {
           "type": "number",
-          "default": 1000000000,
-          "description": "週間の推定上限（実効トークン。週は5h窓より遥かに長いので上限も大きい。要較正・0でゲージ非表示）"
+          "default": 0,
+          "description": "週間の上限（実効トークン）。0=自動推定(実績ピーク)。較正ボタンで上書き可"
         },
         "claudeMonitor.showCost": {
           "type": "boolean",

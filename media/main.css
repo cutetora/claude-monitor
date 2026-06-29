@@ -558,6 +558,17 @@ h2.sec {
   font-size: 10px;
   opacity: 0.8;
 }
+.limit-basis {
+  font-size: 9px;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: var(--vscode-badge-background, rgba(128, 128, 128, 0.3));
+  opacity: 0.9;
+}
+.limit-basis.calibrated {
+  background: var(--vscode-charts-green, #3fb950);
+  color: #052;
+}
 .proj-row {
   margin-top: 4px;
   font-size: 11px;
