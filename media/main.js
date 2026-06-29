@@ -21,8 +21,13 @@
   const prev = vscode.getState() || {};
   let oldOpen = !!prev.oldOpen;
   let selectedId = prev.selectedId || null;
-  let compact = !!prev.compact; // 使用量の簡易表示
+  // 使用量の表示モード: "full"(詳細) → "compact"(簡易) → "ultra"(超簡易)
+  let viewMode = prev.viewMode || (prev.compact ? "compact" : "full");
+  let lastUsage = null, lastLimits = null, lastCost = null;
   let allDone = []; // 完了系（running以外）の全配列
+
+  const MODE_ORDER = ["full", "compact", "ultra"];
+  const MODE_LABEL = { full: "詳細", compact: "簡易", ultra: "超簡易" };
 
   document.getElementById("refresh").addEventListener("click", () => {
     vscode.postMessage({ type: "refresh" });
@@ -37,14 +42,21 @@
 
   if (compactToggle) {
     compactToggle.addEventListener("click", () => {
-      compact = !compact;
+      const i = MODE_ORDER.indexOf(viewMode);
+      viewMode = MODE_ORDER[(i + 1) % MODE_ORDER.length];
       saveState();
-      applyCompact();
+      applyViewMode();
+      // モード変更時は使用量を再描画（ultraは別レイアウトのため）
+      renderUsage(lastUsage, lastLimits, lastCost);
     });
   }
-  function applyCompact() {
-    usageSection.classList.toggle("compact", compact);
-    if (compactToggle) compactToggle.classList.toggle("active", compact);
+  function applyViewMode() {
+    usageSection.classList.toggle("compact", viewMode === "compact");
+    usageSection.classList.toggle("ultra", viewMode === "ultra");
+    if (compactToggle) {
+      compactToggle.textContent = MODE_LABEL[viewMode];
+      compactToggle.classList.toggle("active", viewMode !== "full");
+    }
   }
 
   oldToggle.addEventListener("click", () => {
@@ -54,7 +66,7 @@
   });
 
   function saveState() {
-    vscode.setState({ oldOpen, selectedId, compact });
+    vscode.setState({ oldOpen, selectedId, viewMode });
   }
   function applyOldOpen() {
     oldList.style.display = oldOpen ? "flex" : "none";
@@ -119,9 +131,12 @@
         `<div class="wf-head">` +
         `<span class="dot running"></span>` +
         `<span class="wf-name" title="${esc(wf.name)}">${esc(wf.name)}</span>` +
-        `<span class="wf-proj" title="${esc(wf.projectDir)}">${esc(wf.projectDir)}</span>` +
+        `<span class="run-prog" title="完了/起動エージェント">${wf.finished}/${wf.total}</span>` +
+        `<span class="run-time">${esc(relTime(wf.timeMs))}</span>` +
         `</div>` +
-        (wf.summary ? `<div class="wf-sum">${esc(wf.summary)}</div>` : "") +
+        `<div class="wf-sub2"><span class="wf-proj" title="${esc(wf.projectDir)}">${esc(wf.projectDir)}</span>` +
+        (wf.summary ? `<span class="wf-sum-inline" title="${esc(wf.summary)}">${esc(wf.summary)}</span>` : "") +
+        `</div>` +
         `<div class="bar"><span style="width:${wf.percent}%"></span></div>` +
         `<div class="meta"><span>${wf.finished}/${wf.total} agents (${wf.percent}%)</span>` +
         `<span>${fmtTokens(wf.totalTokens)} tok</span></div>`;
@@ -298,11 +313,36 @@
     );
   }
 
+  // 超簡易: MAX / 使用率 / 現ペース使用率 を1行で
+  function ultraLine(label, used, limit, windowHours, rate) {
+    const usedPct = limit > 0 ? Math.round((used / limit) * 100) : null;
+    const steady = rate * windowHours;
+    const nowPct = limit > 0 ? Math.round((steady / limit) * 100) : null;
+    const cls = usedPct == null ? "" : usedPct >= 90 ? "danger" : usedPct >= 70 ? "warn" : "ok";
+    return (
+      `<div class="ultra-line ${cls}">` +
+      `<span class="ul-label">${esc(label)}</span>` +
+      `<span class="ul-pct">${usedPct == null ? "—" : usedPct + "%"}</span>` +
+      `<span class="ul-now">現${nowPct == null ? "—" : nowPct + "%"}</span>` +
+      `<span class="ul-max">MAX ${limit > 0 ? fmtTokens(limit) : "未設定"}</span>` +
+      `</div>`
+    );
+  }
+
   function renderUsage(u, limits, cost) {
+    lastUsage = u; lastLimits = limits; lastCost = cost;
     if (!u) { usageBody.innerHTML = `<div class="empty-msg">集計中…</div>`; return; }
     limits = limits || {};
     cost = cost || {};
     const rate = u.ratePerHour || 0;
+
+    if (viewMode === "ultra") {
+      usageBody.innerHTML =
+        `<div class="ultra-rate">レート ${fmtTokens(rate)}/時</div>` +
+        ultraLine("5h", u.window5h.total, limits.limit5h, 5, rate) +
+        ultraLine("週", u.weekly.total, limits.limitWeekly, 7 * 24, rate);
+      return;
+    }
 
     let resetSub = "";
     if (u.oldestInWindowMs) {
@@ -370,6 +410,6 @@
   });
 
   applyOldOpen();
-  applyCompact();
+  applyViewMode();
   vscode.postMessage({ type: "refresh" });
 })();
