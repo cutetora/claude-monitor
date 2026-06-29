@@ -51,6 +51,38 @@ h2 {
   margin: 0 0 6px 0;
 }
 
+h3 {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  opacity: 0.7;
+  margin: 0 0 6px 0;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+h3.sec {
+  margin-top: 12px;
+}
+
+/* セクション折りたたみ */
+h2.sec-toggle {
+  cursor: pointer;
+  user-select: none;
+}
+h2.sec-toggle:hover {
+  opacity: 1;
+}
+.sec-caret {
+  display: inline-block;
+  width: 10px;
+  opacity: 0.8;
+}
+.sec-collapsible.collapsed .sec-body {
+  display: none;
+}
+
 .list {
   display: flex;
   flex-direction: column;

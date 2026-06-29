@@ -33,6 +33,7 @@
   let allDone = []; // 完了系（running以外）の全配列
   let collapsedGroups = prev.collapsedGroups || {}; // TODOグループの畳み状態(project→true)
   let expandedTodos = prev.expandedTodos || {}; // TODO詳細の展開状態(id→true)
+  let collapsedSections = prev.collapsedSections || {}; // セクション畳み状態(secId→true)
   let todoEditing = false; // TODO入力にフォーカス中は再描画を抑止
   let lastTodos = [], lastCurrentProject = "";
 
@@ -89,8 +90,27 @@
   });
 
   function saveState() {
-    vscode.setState({ oldOpen, selectedId, viewMode, collapsedGroups, expandedTodos });
+    vscode.setState({ oldOpen, selectedId, viewMode, collapsedGroups, expandedTodos, collapsedSections });
   }
+
+  // セクションごとの折りたたみ（ワークフロー/MCP/最近のプロジェクト/TODO）
+  function applySections() {
+    document.querySelectorAll(".sec-toggle").forEach((h) => {
+      const sec = h.getAttribute("data-sec");
+      const collapsed = !!collapsedSections[sec];
+      h.closest(".sec-collapsible").classList.toggle("collapsed", collapsed);
+      const caret = h.querySelector(".sec-caret");
+      if (caret) caret.textContent = collapsed ? "▸" : "▾";
+    });
+  }
+  document.querySelectorAll(".sec-toggle").forEach((h) => {
+    h.addEventListener("click", () => {
+      const sec = h.getAttribute("data-sec");
+      collapsedSections[sec] = !collapsedSections[sec];
+      saveState();
+      applySections();
+    });
+  });
   function applyOldOpen() {
     oldList.style.display = oldOpen ? "flex" : "none";
     oldCaret.textContent = oldOpen ? "▾" : "▸";
@@ -617,5 +637,6 @@
 
   applyOldOpen();
   applyViewMode();
+  applySections();
   vscode.postMessage({ type: "refresh" });
 })();

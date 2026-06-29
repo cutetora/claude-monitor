@@ -252,39 +252,48 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     </h2>
     <div id="usage-body"></div>
   </section>
-  <section id="workflows">
-    <h2>実行中</h2>
-    <div id="wf-running" class="list"></div>
+  <section id="workflows" class="sec-collapsible">
+    <h2 class="sec-toggle" data-sec="workflows"><span class="sec-caret">▾</span> ワークフロー</h2>
+    <div class="sec-body">
+      <h3>実行中</h3>
+      <div id="wf-running" class="list"></div>
 
-    <h2 class="sec">完了 <span id="wf-recent-count" class="count-badge">0</span></h2>
-    <div id="wf-recent" class="tiles"></div>
+      <h3 class="sec">完了 <span id="wf-recent-count" class="count-badge">0</span></h3>
+      <div id="wf-recent" class="tiles"></div>
 
-    <div id="wf-old-wrap">
-      <button id="wf-old-toggle" class="done-toggle">
-        <span id="wf-old-caret">▸</span>
-        <span>古い履歴</span>
-        <span id="wf-old-count" class="count-badge">0</span>
-      </button>
-      <div id="wf-old" class="tiles hidden"></div>
+      <div id="wf-old-wrap">
+        <button id="wf-old-toggle" class="done-toggle">
+          <span id="wf-old-caret">▸</span>
+          <span>古い履歴</span>
+          <span id="wf-old-count" class="count-badge">0</span>
+        </button>
+        <div id="wf-old" class="tiles hidden"></div>
+      </div>
+
+      <div id="wf-detail" class="detail hidden"></div>
     </div>
-
-    <div id="wf-detail" class="detail hidden"></div>
   </section>
-  <section id="mcp">
-    <h2>MCP <span id="mcp-count" class="count-badge">0</span></h2>
-    <div id="mcp-list" class="mcp-list"></div>
-  </section>
-  <section id="projects">
-    <h2>最近のプロジェクト</h2>
-    <div id="proj-list" class="proj-list"></div>
-  </section>
-  <section id="todos">
-    <h2>TODO <span id="todo-count" class="count-badge">0</span></h2>
-    <div class="todo-add">
-      <input id="todo-input" type="text" placeholder="TODOを追加（現プロジェクト）" />
-      <button id="todo-add-btn" class="mini-btn">追加</button>
+  <section id="mcp" class="sec-collapsible">
+    <h2 class="sec-toggle" data-sec="mcp"><span class="sec-caret">▾</span> MCP <span id="mcp-count" class="count-badge">0</span></h2>
+    <div class="sec-body">
+      <div id="mcp-list" class="mcp-list"></div>
     </div>
-    <div id="todo-groups"></div>
+  </section>
+  <section id="projects" class="sec-collapsible">
+    <h2 class="sec-toggle" data-sec="projects"><span class="sec-caret">▾</span> 最近のプロジェクト</h2>
+    <div class="sec-body">
+      <div id="proj-list" class="proj-list"></div>
+    </div>
+  </section>
+  <section id="todos" class="sec-collapsible">
+    <h2 class="sec-toggle" data-sec="todos"><span class="sec-caret">▾</span> TODO <span id="todo-count" class="count-badge">0</span></h2>
+    <div class="sec-body">
+      <div class="todo-add">
+        <input id="todo-input" type="text" placeholder="TODOを追加（現プロジェクト）" />
+        <button id="todo-add-btn" class="mini-btn">追加</button>
+      </div>
+      <div id="todo-groups"></div>
+    </div>
   </section>
   <footer id="status"></footer>
   <script nonce="${nonce}" src="${scriptUri}"></script>
