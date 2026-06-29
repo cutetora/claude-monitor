@@ -75,6 +75,16 @@
           "default": 0,
           "description": "週間の上限（実効トークン）。0=自動推定(実績ピーク)。較正ボタンで上書き可"
         },
+        "claudeMonitor.reset5hAt": {
+          "type": "number",
+          "default": 0,
+          "description": "5時間窓のリセット時刻(ms)。較正ボタンで /usage の残り時間から設定。過ぎたら自動で次周期へ繰り上げ"
+        },
+        "claudeMonitor.resetWeeklyAt": {
+          "type": "number",
+          "default": 0,
+          "description": "週間のリセット時刻(ms)。較正ボタンで設定。固定周期(7日)で繰り上げ"
+        },
         "claudeMonitor.showCost": {
           "type": "boolean",
           "default": true,

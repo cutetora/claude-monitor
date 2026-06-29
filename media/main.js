@@ -29,7 +29,7 @@
   let selectedId = prev.selectedId || null;
   // 使用量の表示モード: "full"(詳細) → "compact"(簡易) → "ultra"(超簡易)
   let viewMode = prev.viewMode || (prev.compact ? "compact" : "full");
-  let lastUsage = null, lastLimits = null, lastCost = null;
+  let lastUsage = null, lastLimits = null, lastCost = null, lastResets = null;
   let allDone = []; // 完了系（running以外）の全配列
   let collapsedGroups = prev.collapsedGroups || {}; // TODOグループの畳み状態(project→true)
   let archiveOpen = prev.archiveOpen || {}; // アーカイブ(完了)の展開状態(projkey→true)
@@ -57,7 +57,7 @@
     viewMode = viewMode === target ? "full" : target;
     saveState();
     applyViewMode();
-    renderUsage(lastUsage, lastLimits, lastCost);
+    renderUsage(lastUsage, lastLimits, lastCost, lastResets);
   }
   if (modeCompactBtn) modeCompactBtn.addEventListener("click", () => setMode("compact"));
   if (modeUltraBtn) modeUltraBtn.addEventListener("click", () => setMode("ultra"));
@@ -445,11 +445,22 @@
     );
   }
 
-  function renderUsage(u, limits, cost) {
-    lastUsage = u; lastLimits = limits; lastCost = cost;
+  // 較正済みリセット時刻を周期で繰り上げて「あと何分」を返す。未設定はnull。
+  function resetCountdown(resetAt, periodHours) {
+    if (!resetAt || resetAt <= 0) return null;
+    const period = periodHours * 3600 * 1000;
+    let next = resetAt;
+    const now = Date.now();
+    while (next <= now) next += period;
+    return next - now;
+  }
+
+  function renderUsage(u, limits, cost, resets) {
+    lastUsage = u; lastLimits = limits; lastCost = cost; lastResets = resets;
     if (!u) { usageBody.innerHTML = `<div class="empty-msg">集計中…</div>`; return; }
     limits = limits || {};
     cost = cost || {};
+    resets = resets || {};
     const rate = u.ratePerHour || 0;
 
     if (viewMode === "ultra") {
@@ -461,10 +472,14 @@
       return;
     }
 
+    // リセットまで: 較正済みなら正確、無ければ最古エントリ+5hの推定
     let resetSub = "";
-    if (u.oldestInWindowMs) {
+    const cal5h = resetCountdown(resets.reset5hAt, 5);
+    if (cal5h != null) {
+      resetSub = "リセットまで 約" + fmtDuration(cal5h / 3600000) + "（較正済）";
+    } else if (u.oldestInWindowMs) {
       const left = u.oldestInWindowMs + 5 * 3600 * 1000 - Date.now();
-      if (left > 0) resetSub = "最古分のリセットまで 約" + fmtDuration(left / 3600000);
+      if (left > 0) resetSub = "最古分のリセットまで 約" + fmtDuration(left / 3600000) + "（推定）";
     }
 
     const rateLine = `<div class="rate-line" title="cache読込を除く実効トークン">消費レート: <b>${fmtTokens(rate)}/時</b>（直近1h・実効）</div>`;
@@ -477,6 +492,10 @@
         gauge: gauge(u.window5h.effective, limits.limit5h, 5, rate, limits.auto5h),
       }) +
       bucketBlock("週間 (直近7日)", u.weekly, {
+        sub: (function () {
+          const w = resetCountdown(resets.resetWeeklyAt, 7 * 24);
+          return w != null ? "リセットまで 約" + fmtDuration(w / 3600000) + "（較正済）" : "";
+        })(),
         cost: cost.weekly,
         gauge: gauge(u.weekly.effective, limits.limitWeekly, 7 * 24, rate, limits.autoWeekly),
       });
@@ -774,10 +793,10 @@
   window.addEventListener("message", (event) => {
     const msg = event.data;
     if (msg.type === "data") {
-      const { workflows, usage, mcp, cost, recentProjects, todos, currentProject, plan, limits, error, generatedAt } = msg.payload;
+      const { workflows, usage, mcp, cost, recentProjects, todos, currentProject, plan, limits, resets, error, generatedAt } = msg.payload;
       const planEl = document.getElementById("plan-badge");
       if (planEl) planEl.textContent = plan && plan.name ? plan.name : "";
-      renderUsage(usage, limits, cost);
+      renderUsage(usage, limits, cost, resets);
       renderMcp(mcp);
       renderProjects(recentProjects);
       renderTodos(todos, currentProject);

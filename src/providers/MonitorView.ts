@@ -16,7 +16,7 @@ import {
   reorderTodos,
   Todo,
 } from "../data/todos";
-import { resolveClaudeDir, resolveLimits, resolveCostConfig } from "../data/paths";
+import { resolveClaudeDir, resolveLimits, resolveResets, resolveCostConfig } from "../data/paths";
 
 export class MonitorViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = "claudeMonitor.view";
@@ -115,6 +115,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
         plan,
         currentProject: currentProjectPath(),
         limits,
+        resets: resolveResets(),
         error,
         generatedAt: Date.now(),
       },
@@ -164,6 +165,25 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
       return limit;
     };
 
+    // /usage の「リセットまで」も任意で取り込み、正確なカウントダウンに使う
+    const askReset = async (label: string, key: string) => {
+      const v = await vscode.window.showInputBox({
+        title: `Claude Monitor 較正 — ${label}のリセット`,
+        ignoreFocusOut: true,
+        prompt: `/usage の「${label}」が **あと何分後** にリセットされるか（空でスキップ）。例: 2時間13分なら 133`,
+        validateInput: (s) =>
+          !s.trim() || /^\d{1,5}$/.test(s.trim()) ? null : "分を整数で",
+      });
+      if (v && v.trim()) {
+        const mins = parseInt(v.trim(), 10);
+        if (mins >= 0) {
+          await cfg.update(key, Date.now() + mins * 60000, vscode.ConfigurationTarget.Global);
+          return true;
+        }
+      }
+      return false;
+    };
+
     const updated: string[] = [];
     const r5 = await ask("5時間窓", usage.window5h.effective, "limit5hTokens");
     if (r5 === "cancelled") return; // 中止なら週間は尋ねない
@@ -174,6 +194,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     } else if (typeof r5 === "number") {
       updated.push(`5h上限=${fmtTok(r5)}`);
     }
+    if (await askReset("5時間窓", "reset5hAt")) updated.push("5hリセット時刻");
 
     const rw = await ask("週間", usage.weekly.effective, "limitWeeklyTokens");
     if (rw === "zero") {
@@ -183,6 +204,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     } else if (typeof rw === "number") {
       updated.push(`週間上限=${fmtTok(rw)}`);
     }
+    if (await askReset("週間", "resetWeeklyAt")) updated.push("週間リセット時刻");
 
     this.refresh();
     if (updated.length) {
