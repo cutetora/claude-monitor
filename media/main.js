@@ -491,6 +491,27 @@
     return next - now;
   }
 
+  // 5h窓のリセットまでの残り（較正済 or 推定）
+  function reset5hRemaining(u, resets) {
+    const cal = resetCountdown(resets.reset5hAt, 5);
+    if (cal != null) return { ms: cal, calibrated: true };
+    if (u.oldestInWindowMs) {
+      const left = u.oldestInWindowMs + 5 * 3600 * 1000 - Date.now();
+      if (left > 0) return { ms: left, calibrated: false };
+    }
+    return null;
+  }
+  // リセットまでの残り時間バー（5h周期に対する割合。減っていく）
+  function resetBarHtml(r) {
+    if (!r) return "";
+    const pct = Math.max(0, Math.min(100, Math.round((r.ms / (5 * 3600 * 1000)) * 100)));
+    return (
+      `<div class="bar reset-bar"><span data-w="${pct}"></span></div>` +
+      `<div class="gauge-row"><span>5hリセットまで 約${fmtDuration(r.ms / 3600000)}</span>` +
+      `<span>${r.calibrated ? "較正" : "推定"}</span></div>`
+    );
+  }
+
   function renderUsage(u, limits, cost, resets, monthly) {
     lastUsage = u; lastLimits = limits; lastCost = cost; lastResets = resets;
     if (monthly !== undefined) lastMonthly = monthly;
@@ -504,19 +525,10 @@
       usageBody.innerHTML =
         `<div class="ultra-rate">レート ${fmtTokens(rate)}/時（実効）</div>` +
         ultraLine("5h", u.window5h.effective, limits.limit5h, 5, rate) +
+        resetBarHtml(reset5hRemaining(u, resets)) +
         ultraLine("週", u.weekly.effective, limits.limitWeekly, 7 * 24, rate);
       applyBarWidths(usageBody);
       return;
-    }
-
-    // リセットまで: 較正済みなら正確、無ければ最古エントリ+5hの推定
-    let resetSub = "";
-    const cal5h = resetCountdown(resets.reset5hAt, 5);
-    if (cal5h != null) {
-      resetSub = "リセットまで 約" + fmtDuration(cal5h / 3600000) + "（較正済）";
-    } else if (u.oldestInWindowMs) {
-      const left = u.oldestInWindowMs + 5 * 3600 * 1000 - Date.now();
-      if (left > 0) resetSub = "最古分のリセットまで 約" + fmtDuration(left / 3600000) + "（推定）";
     }
 
     const rateLine = `<div class="rate-line" title="cache読込を除く実効トークン">消費レート: <b>${fmtTokens(rate)}/時</b>（直近1h・実効）</div>`;
@@ -524,7 +536,7 @@
     usageBody.innerHTML =
       rateLine +
       bucketBlock("5時間窓", u.window5h, {
-        sub: resetSub,
+        extra: resetBarHtml(reset5hRemaining(u, resets)),
         cost: cost.window5h,
         gauge: gauge(u.window5h.effective, limits.limit5h, 5, rate, limits.auto5h),
       }) +

@@ -307,6 +307,15 @@ h2.sec {
   height: 5px;
   margin: 3px 0 0;
 }
+
+/* 5hリセット残り時間バー（使用量バーと区別: 紫系・時間で減る） */
+.bar.reset-bar {
+  height: 6px;
+  margin: 6px 0 1px;
+}
+.bar.reset-bar > span {
+  background: var(--vscode-charts-purple, #b180d7);
+}
 .ultra-line .ul-label {
   width: 22px;
   opacity: 0.7;
