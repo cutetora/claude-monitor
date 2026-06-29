@@ -541,7 +541,7 @@
     item.className = "todo-item" + (t.done ? " done" : "");
     const grip =
       sortMode === "manual"
-        ? `<span class="todo-grip" draggable="true" title="ドラッグで並べ替え">⠿</span>`
+        ? `<span class="todo-grip" title="ドラッグで並べ替え">⠿</span>`
         : "";
     item.innerHTML =
       grip +
@@ -569,15 +569,23 @@
       renderTodos(lastTodos, lastCurrentProject);
     });
 
-    const gripEl = item.querySelector(".todo-grip");
-    if (gripEl) {
-      gripEl.addEventListener("dragstart", (e) => {
+    // 行全体をドラッグ可能に（手動モード時）。詳細パネルのテキスト編集を妨げないよう
+    // wrap ではなく item(行)に付ける。
+    if (sortMode === "manual") {
+      item.draggable = true;
+      item.classList.add("draggable");
+      item.addEventListener("dragstart", (e) => {
         dragKind = "todo";
         draggedTodoId = t.id;
         e.dataTransfer.effectAllowed = "move";
         e.dataTransfer.setData("text/plain", t.id);
+        item.classList.add("dragging");
       });
-      gripEl.addEventListener("dragend", () => { dragKind = null; draggedTodoId = null; });
+      item.addEventListener("dragend", () => {
+        dragKind = null;
+        draggedTodoId = null;
+        item.classList.remove("dragging");
+      });
     }
 
     const wrap = document.createElement("div");
