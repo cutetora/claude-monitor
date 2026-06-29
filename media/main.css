@@ -562,6 +562,41 @@ h2.sec {
   color: var(--vscode-charts-yellow, #d7a942);
 }
 
+/* --- 最近のプロジェクト --- */
+.proj-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.proj-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 4px;
+  border: none;
+  background: transparent;
+  color: var(--vscode-foreground);
+  cursor: pointer;
+  border-radius: 4px;
+  font-size: 11px;
+  text-align: left;
+}
+.proj-item:hover {
+  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.12));
+}
+.proj-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.proj-time {
+  font-size: 10px;
+  opacity: 0.55;
+  white-space: nowrap;
+}
+
 footer {
   padding: 6px 10px;
   font-size: 10px;

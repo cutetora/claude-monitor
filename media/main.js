@@ -15,6 +15,7 @@
   const modeUltraBtn = document.getElementById("mode-ultra");
   const mcpList = document.getElementById("mcp-list");
   const mcpCount = document.getElementById("mcp-count");
+  const projList = document.getElementById("proj-list");
   const statusEl = document.getElementById("status");
 
   const RECENT_N = 8; // 直近これ件数は常時タイル表示、残りは「古い履歴」へ畳む
@@ -398,6 +399,27 @@
     }
   }
 
+  // ---- 最近のプロジェクト ----
+  function renderProjects(list) {
+    projList.innerHTML = "";
+    if (!list || list.length === 0) {
+      projList.innerHTML = `<div class="empty-msg">記録なし</div>`;
+      return;
+    }
+    for (const p of list) {
+      const row = document.createElement("button");
+      row.className = "proj-item";
+      row.title = p.cwdPath + "（クリックで新規ウィンドウで開く）";
+      row.innerHTML =
+        `<span class="proj-name">${esc(p.name)}</span>` +
+        `<span class="proj-time">${esc(relTime(p.lastMs))}</span>`;
+      row.addEventListener("click", () => {
+        if (p.cwdPath) vscode.postMessage({ type: "openProject", path: p.cwdPath });
+      });
+      projList.appendChild(row);
+    }
+  }
+
   function render(workflows) {
     const running = workflows.filter((w) => w.status === "running");
     const done = workflows.filter((w) => w.status !== "running");
@@ -409,9 +431,10 @@
   window.addEventListener("message", (event) => {
     const msg = event.data;
     if (msg.type === "data") {
-      const { workflows, usage, mcp, cost, limits, error, generatedAt } = msg.payload;
+      const { workflows, usage, mcp, cost, recentProjects, limits, error, generatedAt } = msg.payload;
       renderUsage(usage, limits, cost);
       renderMcp(mcp);
+      renderProjects(recentProjects);
       render(workflows || []);
       const t = new Date(generatedAt).toLocaleTimeString();
       const running = (workflows || []).filter((w) => w.status === "running").length;

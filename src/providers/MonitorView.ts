@@ -3,6 +3,7 @@ import { collectWorkflows, WorkflowInfo } from "../data/workflows";
 import { collectUsage, UsageSummary } from "../data/usage";
 import { collectMcp, McpSummary } from "../data/mcp";
 import { estimateCost } from "../data/cost";
+import { collectRecentProjects, RecentProject } from "../data/projects";
 import { resolveClaudeDir, resolveLimits, resolveCostConfig } from "../data/paths";
 
 export class MonitorViewProvider implements vscode.WebviewViewProvider {
@@ -22,6 +23,12 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     webviewView.webview.onDidReceiveMessage((msg) => {
       if (msg?.type === "refresh") this.refresh();
       else if (msg?.type === "calibrate") this.handleCalibrate();
+      else if (msg?.type === "openProject" && typeof msg.path === "string") {
+        const uri = vscode.Uri.file(msg.path);
+        vscode.commands.executeCommand("vscode.openFolder", uri, {
+          forceNewWindow: true,
+        });
+      }
     });
 
     this.refresh();
@@ -34,11 +41,13 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     let workflows: WorkflowInfo[] = [];
     let usage: UsageSummary | undefined;
     let mcp: McpSummary | undefined;
+    let recentProjects: RecentProject[] = [];
     let error: string | undefined;
     try {
       workflows = collectWorkflows(dir);
       usage = collectUsage(dir);
       mcp = collectMcp(dir);
+      recentProjects = collectRecentProjects(dir);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     }
@@ -57,6 +66,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
         usage,
         mcp,
         cost,
+        recentProjects,
         limits: resolveLimits(),
         error,
         generatedAt: Date.now(),
@@ -197,6 +207,10 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
   <section id="mcp">
     <h2>MCP <span id="mcp-count" class="count-badge">0</span></h2>
     <div id="mcp-list" class="mcp-list"></div>
+  </section>
+  <section id="projects">
+    <h2>最近のプロジェクト</h2>
+    <div id="proj-list" class="proj-list"></div>
   </section>
   <footer id="status"></footer>
   <script nonce="${nonce}" src="${scriptUri}"></script>
