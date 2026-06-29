@@ -68,7 +68,9 @@ $out = [ordered]@{
   updatedAt = $today
   source    = "auto (claude web search)"
 }
-[System.IO.File]::WriteAllText($priceFile, ($out | ConvertTo-Json), [System.Text.Encoding]::UTF8)
+# UTF-8 without BOM（BOM付きだと拡張側 JSON.parse が失敗するため）
+$noBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText($priceFile, ($out | ConvertTo-Json), $noBom)
 
 if ($changed.Count -gt 0) { Log ("UPDATED: " + ($changed -join " / ")) }
 else { Log "no change (pro=$($cur['pro']) max5=$($cur['max5']) max20=$($cur['max20']))" }

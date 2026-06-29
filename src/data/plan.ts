@@ -29,25 +29,28 @@ interface PriceTable {
  */
 function loadPriceTable(): PriceTable {
   try {
-    return JSON.parse(
-      fs.readFileSync(
-        path.join(os.homedir(), ".claude", "claude-monitor-pricing.json"),
-        "utf8"
-      )
+    let txt = fs.readFileSync(
+      path.join(os.homedir(), ".claude", "claude-monitor-pricing.json"),
+      "utf8"
     );
+    if (txt.charCodeAt(0) === 0xfeff) txt = txt.slice(1); // BOM 除去
+    return JSON.parse(txt);
   } catch {
     return {};
   }
 }
 
-/** tier 文字列から月額の目安($)を推定。外部JSON > 既定値。 */
+/**
+ * tier から月額の目安($・税抜の公式定価)を推定。外部JSON > 既定値。
+ * 消費税は呼び出し側(MonitorView)で上乗せするので、ここは税抜で返す。
+ */
 function estimateMonthlyUsd(raw: string): number {
   const s = raw.toLowerCase();
   const p = loadPriceTable();
-  if (s.includes("max") && s.includes("20")) return p.max20 ?? 220;
-  if (s.includes("max") && s.includes("5")) return p.max5 ?? 110;
-  if (s.includes("max")) return p.max ?? p.max5 ?? 110;
-  if (s.includes("pro")) return p.pro ?? 18;
+  if (s.includes("max") && s.includes("20")) return p.max20 ?? 200;
+  if (s.includes("max") && s.includes("5")) return p.max5 ?? 100;
+  if (s.includes("max")) return p.max ?? p.max5 ?? 100;
+  if (s.includes("pro")) return p.pro ?? 20;
   return 0;
 }
 
