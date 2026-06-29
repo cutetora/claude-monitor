@@ -15,13 +15,39 @@ export interface PlanInfo {
   monthlyUsd: number; // 推定月額($)。不明は0
 }
 
-/** tier 文字列から月額の目安($)を推定（変動するので設定で上書き可）。 */
+interface PriceTable {
+  max5?: number;
+  max20?: number;
+  max?: number;
+  pro?: number;
+  updatedAt?: string;
+}
+
+/**
+ * 料金表を ~/.claude/claude-monitor-pricing.json から読む（あれば優先）。
+ * 無ければハードコードの既定値。料金は変動するので外部JSONで更新可能にしている。
+ */
+function loadPriceTable(): PriceTable {
+  try {
+    return JSON.parse(
+      fs.readFileSync(
+        path.join(os.homedir(), ".claude", "claude-monitor-pricing.json"),
+        "utf8"
+      )
+    );
+  } catch {
+    return {};
+  }
+}
+
+/** tier 文字列から月額の目安($)を推定。外部JSON > 既定値。 */
 function estimateMonthlyUsd(raw: string): number {
   const s = raw.toLowerCase();
-  if (s.includes("max") && s.includes("20")) return 220;
-  if (s.includes("max") && s.includes("5")) return 110; // 実額(税込)
-  if (s.includes("max")) return 110;
-  if (s.includes("pro")) return 22;
+  const p = loadPriceTable();
+  if (s.includes("max") && s.includes("20")) return p.max20 ?? 220;
+  if (s.includes("max") && s.includes("5")) return p.max5 ?? 110;
+  if (s.includes("max")) return p.max ?? p.max5 ?? 110;
+  if (s.includes("pro")) return p.pro ?? 18;
   return 0;
 }
 

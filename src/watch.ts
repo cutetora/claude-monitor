@@ -50,7 +50,8 @@ export class ClaudeWatcher {
       // ~/.claude 直下の TODO ファイル（Claude が外部編集しても反映させる）
       try {
         this.rootWatcher = fs.watch(this.claudeDir, (_e, filename) => {
-          if (!filename || path.basename(filename.toString()) === "claude-monitor-todos.json") {
+          const b = filename ? path.basename(filename.toString()) : "";
+          if (!filename || b === "claude-monitor-todos.json" || b === "claude-monitor-pricing.json") {
             this.fire();
           }
         });
