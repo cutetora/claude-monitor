@@ -11,7 +11,8 @@
   const detail = document.getElementById("wf-detail");
   const usageBody = document.getElementById("usage-body");
   const usageSection = document.getElementById("usage");
-  const compactToggle = document.getElementById("compact-toggle");
+  const modeCompactBtn = document.getElementById("mode-compact");
+  const modeUltraBtn = document.getElementById("mode-ultra");
   const mcpList = document.getElementById("mcp-list");
   const mcpCount = document.getElementById("mcp-count");
   const statusEl = document.getElementById("status");
@@ -26,9 +27,6 @@
   let lastUsage = null, lastLimits = null, lastCost = null;
   let allDone = []; // 完了系（running以外）の全配列
 
-  const MODE_ORDER = ["full", "compact", "ultra"];
-  const MODE_LABEL = { full: "詳細", compact: "簡易", ultra: "超簡易" };
-
   document.getElementById("refresh").addEventListener("click", () => {
     vscode.postMessage({ type: "refresh" });
   });
@@ -40,23 +38,21 @@
     });
   }
 
-  if (compactToggle) {
-    compactToggle.addEventListener("click", () => {
-      const i = MODE_ORDER.indexOf(viewMode);
-      viewMode = MODE_ORDER[(i + 1) % MODE_ORDER.length];
-      saveState();
-      applyViewMode();
-      // モード変更時は使用量を再描画（ultraは別レイアウトのため）
-      renderUsage(lastUsage, lastLimits, lastCost);
-    });
+  function setMode(target) {
+    // 同じボタンを再度押したら full に戻す（トグル動作）
+    viewMode = viewMode === target ? "full" : target;
+    saveState();
+    applyViewMode();
+    renderUsage(lastUsage, lastLimits, lastCost);
   }
+  if (modeCompactBtn) modeCompactBtn.addEventListener("click", () => setMode("compact"));
+  if (modeUltraBtn) modeUltraBtn.addEventListener("click", () => setMode("ultra"));
+
   function applyViewMode() {
     usageSection.classList.toggle("compact", viewMode === "compact");
     usageSection.classList.toggle("ultra", viewMode === "ultra");
-    if (compactToggle) {
-      compactToggle.textContent = MODE_LABEL[viewMode];
-      compactToggle.classList.toggle("active", viewMode !== "full");
-    }
+    if (modeCompactBtn) modeCompactBtn.classList.toggle("active", viewMode === "compact");
+    if (modeUltraBtn) modeUltraBtn.classList.toggle("active", viewMode === "ultra");
   }
 
   oldToggle.addEventListener("click", () => {
@@ -313,18 +309,24 @@
     );
   }
 
-  // 超簡易: MAX / 使用率 / 現ペース使用率 を1行で
+  // 超簡易: ゲージ + MAX / 使用率 / 現ペース使用率 を1行で
   function ultraLine(label, used, limit, windowHours, rate) {
     const usedPct = limit > 0 ? Math.round((used / limit) * 100) : null;
     const steady = rate * windowHours;
     const nowPct = limit > 0 ? Math.round((steady / limit) * 100) : null;
     const cls = usedPct == null ? "" : usedPct >= 90 ? "danger" : usedPct >= 70 ? "warn" : "ok";
+    const barPct = usedPct == null ? 0 : Math.min(100, usedPct);
+    const gaugeBar =
+      `<div class="bar gauge ${cls} mini"><span style="width:${barPct}%"></span></div>`;
     return (
+      `<div class="ultra-row">` +
       `<div class="ultra-line ${cls}">` +
       `<span class="ul-label">${esc(label)}</span>` +
       `<span class="ul-pct">${usedPct == null ? "—" : usedPct + "%"}</span>` +
       `<span class="ul-now">現${nowPct == null ? "—" : nowPct + "%"}</span>` +
       `<span class="ul-max">MAX ${limit > 0 ? fmtTokens(limit) : "未設定"}</span>` +
+      `</div>` +
+      gaugeBar +
       `</div>`
     );
   }

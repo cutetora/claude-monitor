@@ -233,12 +233,18 @@ h2.sec {
   opacity: 0.7;
   margin-bottom: 4px;
 }
+.ultra-row {
+  padding: 3px 0;
+}
 .ultra-line {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  padding: 3px 0;
   font-size: 11px;
+}
+.bar.gauge.mini {
+  height: 5px;
+  margin: 3px 0 0;
 }
 .ultra-line .ul-label {
   width: 22px;

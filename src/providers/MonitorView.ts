@@ -143,7 +143,8 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
   </header>
   <section id="usage">
     <h2>使用量
-      <button id="compact-toggle" class="mini-btn" title="内訳の表示/簡易切替">簡易</button>
+      <button id="mode-compact" class="mini-btn" title="内訳を畳む簡易表示">簡易</button>
+      <button id="mode-ultra" class="mini-btn" title="MAX/使用率/現ペースだけの超簡易">超簡易</button>
       <button id="calibrate" class="mini-btn" title="/usage の%を入力して推定上限を較正">較正</button>
     </h2>
     <div id="usage-body"></div>
