@@ -12,6 +12,7 @@ import {
   patchTodo,
   deleteTodo,
   moveTodo,
+  reorderTodos,
   Todo,
 } from "../data/todos";
 import { resolveClaudeDir, resolveLimits, resolveCostConfig } from "../data/paths";
@@ -176,6 +177,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     title?: string;
     patch?: Partial<Todo>;
     dir?: number;
+    orderedIds?: string[];
   }) {
     const dir = resolveClaudeDir();
     let todos: Todo[];
@@ -200,6 +202,10 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
         break;
       case "todoMove":
         if (msg.id) todos = moveTodo(todos, msg.id, msg.dir ?? 1);
+        break;
+      case "todoReorder":
+        if (msg.project !== undefined && Array.isArray(msg.orderedIds))
+          todos = reorderTodos(todos, msg.project, msg.orderedIds);
         break;
       default:
         return;
@@ -244,8 +250,9 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     <span class="title">⚡ Claude Monitor</span>
     <button id="refresh" title="更新">⟳</button>
   </header>
+  <main id="sections">
   <section id="usage">
-    <h2>使用量 <span id="plan-badge" class="plan-badge"></span>
+    <h2><span class="drag-handle" draggable="true" title="ドラッグで並べ替え">⠿</span> 使用量 <span id="plan-badge" class="plan-badge"></span>
       <button id="mode-compact" class="mini-btn" title="内訳を畳む簡易表示">簡易</button>
       <button id="mode-ultra" class="mini-btn" title="MAX/使用率/現ペースだけの超簡易">超簡易</button>
       <button id="calibrate" class="mini-btn" title="/usage の%を入力して推定上限を較正">較正</button>
@@ -253,7 +260,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     <div id="usage-body"></div>
   </section>
   <section id="workflows" class="sec-collapsible">
-    <h2 class="sec-toggle" data-sec="workflows"><span class="sec-caret">▾</span> ワークフロー</h2>
+    <h2 class="sec-toggle" data-sec="workflows"><span class="drag-handle" draggable="true" title="ドラッグで並べ替え">⠿</span> <span class="sec-caret">▾</span> ワークフロー</h2>
     <div class="sec-body">
       <h3>実行中</h3>
       <div id="wf-running" class="list"></div>
@@ -274,27 +281,38 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     </div>
   </section>
   <section id="mcp" class="sec-collapsible">
-    <h2 class="sec-toggle" data-sec="mcp"><span class="sec-caret">▾</span> MCP <span id="mcp-count" class="count-badge">0</span></h2>
+    <h2 class="sec-toggle" data-sec="mcp"><span class="drag-handle" draggable="true" title="ドラッグで並べ替え">⠿</span> <span class="sec-caret">▾</span> MCP <span id="mcp-count" class="count-badge">0</span></h2>
     <div class="sec-body">
       <div id="mcp-list" class="mcp-list"></div>
     </div>
   </section>
   <section id="projects" class="sec-collapsible">
-    <h2 class="sec-toggle" data-sec="projects"><span class="sec-caret">▾</span> 最近のプロジェクト</h2>
+    <h2 class="sec-toggle" data-sec="projects"><span class="drag-handle" draggable="true" title="ドラッグで並べ替え">⠿</span> <span class="sec-caret">▾</span> 最近のプロジェクト</h2>
     <div class="sec-body">
       <div id="proj-list" class="proj-list"></div>
     </div>
   </section>
   <section id="todos" class="sec-collapsible">
-    <h2 class="sec-toggle" data-sec="todos"><span class="sec-caret">▾</span> TODO <span id="todo-count" class="count-badge">0</span></h2>
+    <h2 class="sec-toggle" data-sec="todos"><span class="drag-handle" draggable="true" title="ドラッグで並べ替え">⠿</span> <span class="sec-caret">▾</span> TODO <span id="todo-count" class="count-badge">0</span></h2>
     <div class="sec-body">
       <div class="todo-add">
         <input id="todo-input" type="text" placeholder="TODOを追加（現プロジェクト）" />
         <button id="todo-add-btn" class="mini-btn">追加</button>
       </div>
+      <div class="todo-tools">
+        並び:
+        <select id="todo-sort">
+          <option value="manual">手動(D&D)</option>
+          <option value="priority">優先度</option>
+          <option value="importance">重要性</option>
+          <option value="due">期限</option>
+          <option value="created">作成順</option>
+        </select>
+      </div>
       <div id="todo-groups"></div>
     </div>
   </section>
+  </main>
   <footer id="status"></footer>
   <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>

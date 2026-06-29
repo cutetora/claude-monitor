@@ -32,16 +32,19 @@ function pri(v) {
 }
 
 const argv = process.argv.slice(2);
+const BOOL = new Set(["list"]); // 値を取らないフラグ
 const opt = { _: [] };
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
-  if (a.startsWith("--")) opt[a.slice(2)] = argv[++i];
-  else opt._.push(a);
+  if (a.startsWith("--")) {
+    const k = a.slice(2);
+    opt[k] = BOOL.has(k) ? true : argv[++i];
+  } else opt._.push(a);
 }
 
 const todos = load();
 
-if (opt.list !== undefined || opt._[0] === "list") {
+if (opt.list || opt._[0] === "list") {
   for (const t of todos) {
     console.log(
       `${t.done ? "[x]" : "[ ]"} (${path.basename(String(t.project || "-"))}) ` +

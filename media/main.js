@@ -34,6 +34,9 @@
   let collapsedGroups = prev.collapsedGroups || {}; // TODOグループの畳み状態(project→true)
   let expandedTodos = prev.expandedTodos || {}; // TODO詳細の展開状態(id→true)
   let collapsedSections = prev.collapsedSections || {}; // セクション畳み状態(secId→true)
+  let sectionOrder = prev.sectionOrder || null; // セクション並び順(id配列)
+  let sortMode = prev.sortMode || "manual"; // TODOの並び基準
+  let dragKind = null, draggedSecId = null, draggedTodoId = null; // D&D状態
   let todoEditing = false; // TODO入力にフォーカス中は再描画を抑止
   let lastTodos = [], lastCurrentProject = "";
 
@@ -90,7 +93,51 @@
   });
 
   function saveState() {
-    vscode.setState({ oldOpen, selectedId, viewMode, collapsedGroups, expandedTodos, collapsedSections });
+    vscode.setState({ oldOpen, selectedId, viewMode, collapsedGroups, expandedTodos, collapsedSections, sectionOrder, sortMode });
+  }
+
+  // ===== セクションのドラッグ&ドロップ並べ替え =====
+  const sectionsEl = document.getElementById("sections");
+  function applySectionOrder() {
+    if (!Array.isArray(sectionOrder)) return;
+    for (const id of sectionOrder) {
+      const el = document.getElementById(id);
+      if (el && el.parentNode === sectionsEl) sectionsEl.appendChild(el);
+    }
+  }
+  document.querySelectorAll("#sections > section > h2 .drag-handle").forEach((h) => {
+    h.addEventListener("click", (e) => e.stopPropagation()); // 折りたたみと競合させない
+    h.addEventListener("dragstart", (e) => {
+      dragKind = "section";
+      draggedSecId = h.closest("section").id;
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", draggedSecId);
+    });
+    h.addEventListener("dragend", () => { dragKind = null; draggedSecId = null; });
+  });
+  sectionsEl.querySelectorAll(":scope > section").forEach((sec) => {
+    sec.addEventListener("dragover", (e) => { if (dragKind === "section") e.preventDefault(); });
+    sec.addEventListener("drop", (e) => {
+      if (dragKind !== "section" || !draggedSecId || sec.id === draggedSecId) return;
+      e.preventDefault();
+      const dragged = document.getElementById(draggedSecId);
+      const r = sec.getBoundingClientRect();
+      const after = e.clientY > r.top + r.height / 2;
+      sectionsEl.insertBefore(dragged, after ? sec.nextSibling : sec);
+      sectionOrder = Array.from(sectionsEl.children).map((c) => c.id);
+      saveState();
+    });
+  });
+
+  // TODOソート選択
+  const todoSortEl = document.getElementById("todo-sort");
+  if (todoSortEl) {
+    todoSortEl.value = sortMode;
+    todoSortEl.addEventListener("change", (e) => {
+      sortMode = e.target.value;
+      saveState();
+      renderTodos(lastTodos, lastCurrentProject);
+    });
   }
 
   // セクションごとの折りたたみ（ワークフロー/MCP/最近のプロジェクト/TODO）
@@ -484,7 +531,12 @@
     const expanded = !!expandedTodos[t.id];
     const item = document.createElement("div");
     item.className = "todo-item" + (t.done ? " done" : "");
+    const grip =
+      sortMode === "manual"
+        ? `<span class="todo-grip" draggable="true" title="ドラッグで並べ替え">⠿</span>`
+        : "";
     item.innerHTML =
+      grip +
       `<button class="todo-check" title="完了切替">${t.done ? "☑" : "☐"}</button>` +
       `<button class="todo-caret" title="詳細">${expanded ? "▾" : "▸"}</button>` +
       `<span class="todo-title">${esc(t.title)}</span>` +
@@ -509,10 +561,45 @@
       renderTodos(lastTodos, lastCurrentProject);
     });
 
+    const gripEl = item.querySelector(".todo-grip");
+    if (gripEl) {
+      gripEl.addEventListener("dragstart", (e) => {
+        dragKind = "todo";
+        draggedTodoId = t.id;
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", t.id);
+      });
+      gripEl.addEventListener("dragend", () => { dragKind = null; draggedTodoId = null; });
+    }
+
     const wrap = document.createElement("div");
+    wrap.className = "todo-row-wrap";
+    wrap.dataset.id = t.id;
     wrap.appendChild(item);
     if (expanded) wrap.appendChild(todoDetail(t));
     return wrap;
+  }
+
+  function sortItems(items) {
+    const rank = { high: 3, med: 2, low: 1, none: 0 };
+    const arr = items.slice();
+    switch (sortMode) {
+      case "priority":
+        return arr.sort((a, b) => rank[b.priority] - rank[a.priority] || a.order - b.order);
+      case "importance":
+        return arr.sort((a, b) => rank[b.importance] - rank[a.importance] || a.order - b.order);
+      case "due":
+        return arr.sort((a, b) => {
+          if (!a.due && !b.due) return a.order - b.order;
+          if (!a.due) return 1;
+          if (!b.due) return -1;
+          return a.due.localeCompare(b.due);
+        });
+      case "created":
+        return arr.sort((a, b) => a.createdMs - b.createdMs);
+      default:
+        return arr.sort((a, b) => a.order - b.order); // 手動
+    }
   }
 
   function todoDetail(t) {
@@ -547,6 +634,34 @@
     return d;
   }
 
+  // TODOカードのD&D（手動モード時）。グループ本体に委譲して受ける。
+  function attachTodoDnd(body, key, projPath) {
+    body.addEventListener("dragover", (e) => {
+      if (dragKind === "todo") e.preventDefault();
+    });
+    body.addEventListener("drop", (e) => {
+      if (dragKind !== "todo" || !draggedTodoId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      // 対象グループの現在の並び（order順）の id 列
+      let ids = lastTodos
+        .filter((t) => projKey(t.project) === key)
+        .sort((a, b) => a.order - b.order)
+        .map((t) => t.id)
+        .filter((id) => id !== draggedTodoId);
+      const overWrap = e.target.closest(".todo-row-wrap");
+      let at = ids.length;
+      if (overWrap && overWrap.dataset.id) {
+        const idx = ids.indexOf(overWrap.dataset.id);
+        const r = overWrap.getBoundingClientRect();
+        const after = e.clientY > r.top + r.height / 2;
+        at = idx < 0 ? ids.length : after ? idx + 1 : idx;
+      }
+      ids.splice(at, 0, draggedTodoId);
+      vscode.postMessage({ type: "todoReorder", project: projPath, orderedIds: ids });
+    });
+  }
+
   function renderTodos(todos, currentProject) {
     lastTodos = todos || [];
     lastCurrentProject = currentProject || "";
@@ -578,7 +693,7 @@
 
     for (const key of keys) {
       const proj = groups[key].label;
-      const items = groups[key].items.sort((a, b) => a.order - b.order);
+      const items = sortItems(groups[key].items);
       const open = !collapsedGroups[key];
       const remain = items.filter((t) => !t.done).length;
       const isCurrent = key === curKey;
@@ -601,7 +716,10 @@
       if (open) {
         const body = document.createElement("div");
         body.className = "todo-group-body";
+        body.dataset.projkey = key;
+        body.dataset.projpath = proj;
         for (const t of items) body.appendChild(todoRow(t));
+        if (sortMode === "manual") attachTodoDnd(body, key, proj);
         group.appendChild(body);
       }
       todoGroups.appendChild(group);
@@ -635,6 +753,7 @@
     }
   });
 
+  applySectionOrder();
   applyOldOpen();
   applyViewMode();
   applySections();

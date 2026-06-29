@@ -113,6 +113,25 @@ export function deleteTodo(todos: Todo[], id: string): Todo[] {
   return todos.filter((t) => t.id !== id);
 }
 
+/**
+ * ドラッグ&ドロップ用: 指定プロジェクトの並びを orderedIds の順に再設定する。
+ * 別グループからドロップされた TODO は project を付け替えて取り込む。
+ */
+export function reorderTodos(
+  todos: Todo[],
+  project: string,
+  orderedIds: string[]
+): Todo[] {
+  orderedIds.forEach((id, i) => {
+    const t = todos.find((x) => x.id === id);
+    if (t) {
+      t.project = project;
+      t.order = i;
+    }
+  });
+  return todos;
+}
+
 /** 同一プロジェクト内で上下に並べ替え（dir = -1 上 / +1 下）。 */
 export function moveTodo(todos: Todo[], id: string, dir: number): Todo[] {
   const t = todos.find((x) => x.id === id);

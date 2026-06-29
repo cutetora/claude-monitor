@@ -83,6 +83,26 @@ h2.sec-toggle:hover {
   display: none;
 }
 
+/* セクション並べ替えグリップ */
+.drag-handle {
+  cursor: grab;
+  opacity: 0.4;
+  font-size: 11px;
+  padding: 0 2px;
+}
+.drag-handle:hover {
+  opacity: 0.9;
+}
+.drag-handle:active {
+  cursor: grabbing;
+}
+#sections > section {
+  border-radius: 4px;
+}
+#sections > section.drop-target {
+  outline: 1px dashed var(--vscode-focusBorder, #519aba);
+}
+
 .list {
   display: flex;
   flex-direction: column;
@@ -701,6 +721,37 @@ h2.sec {
 }
 .todo-group-body {
   padding-left: 6px;
+  min-height: 2.6em; /* 最低2行ぶんは確保（窮屈さ回避） */
+}
+
+/* TODOソートツール */
+.todo-tools {
+  font-size: 10px;
+  opacity: 0.8;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.todo-tools select {
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.3));
+  border-radius: 4px;
+  font-size: 10px;
+}
+
+/* TODOカードのドラッグ */
+.todo-grip {
+  cursor: grab;
+  opacity: 0.35;
+  font-size: 10px;
+}
+.todo-grip:hover {
+  opacity: 0.8;
+}
+#todo-groups {
+  min-height: 2.6em;
 }
 
 .todo-item {
