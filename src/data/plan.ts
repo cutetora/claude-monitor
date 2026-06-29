@@ -18,10 +18,10 @@ export interface PlanInfo {
 /** tier 文字列から月額の目安($)を推定（変動するので設定で上書き可）。 */
 function estimateMonthlyUsd(raw: string): number {
   const s = raw.toLowerCase();
-  if (s.includes("max") && s.includes("20")) return 200;
-  if (s.includes("max") && s.includes("5")) return 100;
-  if (s.includes("max")) return 100;
-  if (s.includes("pro")) return 20;
+  if (s.includes("max") && s.includes("20")) return 220;
+  if (s.includes("max") && s.includes("5")) return 110; // 実額(税込)
+  if (s.includes("max")) return 110;
+  if (s.includes("pro")) return 22;
   return 0;
 }
 
