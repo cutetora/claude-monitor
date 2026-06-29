@@ -10,6 +10,10 @@ body {
   margin: 0;
 }
 
+.hidden {
+  display: none;
+}
+
 header {
   display: flex;
   align-items: center;
@@ -127,6 +131,7 @@ h2 {
 }
 .bar > span {
   display: block;
+  width: 0; /* 既定0。実幅は JS(applyBarWidths)が data-w から設定。CSP対策 */
   height: 100%;
   background: var(--vscode-charts-green, #3fb950);
   transition: width 0.3s ease;

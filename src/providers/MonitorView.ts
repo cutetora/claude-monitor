@@ -162,10 +162,10 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
         <span>古い履歴</span>
         <span id="wf-old-count" class="count-badge">0</span>
       </button>
-      <div id="wf-old" class="tiles" style="display:none"></div>
+      <div id="wf-old" class="tiles hidden"></div>
     </div>
 
-    <div id="wf-detail" class="detail" style="display:none"></div>
+    <div id="wf-detail" class="detail hidden"></div>
   </section>
   <section id="mcp">
     <h2>MCP <span id="mcp-count" class="count-badge">0</span></h2>

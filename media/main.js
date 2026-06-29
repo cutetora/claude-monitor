@@ -74,6 +74,13 @@
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
     }[c]));
   }
+  // バー幅は CSSOM(.style) で適用する。CSPの style-src がインライン style 属性を
+  // ブロックするため、HTML内 style="width:X%" は効かない（バーが常に満タンになる）。
+  function applyBarWidths(root) {
+    (root || document).querySelectorAll("span[data-w]").forEach((el) => {
+      el.style.width = (el.getAttribute("data-w") || 0) + "%";
+    });
+  }
   function timeStr(ms) {
     try { return new Date(ms).toLocaleString(); } catch (e) { return ""; }
   }
@@ -133,11 +140,12 @@
         `<div class="wf-sub2"><span class="wf-proj" title="${esc(wf.projectDir)}">${esc(wf.projectDir)}</span>` +
         (wf.summary ? `<span class="wf-sum-inline" title="${esc(wf.summary)}">${esc(wf.summary)}</span>` : "") +
         `</div>` +
-        `<div class="bar"><span style="width:${wf.percent}%"></span></div>` +
+        `<div class="bar"><span data-w="${wf.percent}"></span></div>` +
         `<div class="meta"><span>${wf.finished}/${wf.total} agents (${wf.percent}%)</span>` +
         `<span>${fmtTokens(wf.totalTokens)} tok</span></div>`;
       runningList.appendChild(card);
     }
+    applyBarWidths(runningList);
   }
 
   // ---- 完了: 名前付き四角タイル ----
@@ -268,7 +276,7 @@
       }
     }
     return (
-      `<div class="bar gauge ${cls}"><span style="width:${pct}%"></span></div>` +
+      `<div class="bar gauge ${cls}"><span data-w="${pct}"></span></div>` +
       `<div class="gauge-row"><span>${fmtTokens(used)} / ~${fmtTokens(limit)}</span><span>${pct}%</span></div>` +
       `<div class="proj-row">${proj}</div>`
     );
@@ -317,7 +325,7 @@
     const cls = usedPct == null ? "" : usedPct >= 90 ? "danger" : usedPct >= 70 ? "warn" : "ok";
     const barPct = usedPct == null ? 0 : Math.min(100, usedPct);
     const gaugeBar =
-      `<div class="bar gauge ${cls} mini"><span style="width:${barPct}%"></span></div>`;
+      `<div class="bar gauge ${cls} mini"><span data-w="${barPct}"></span></div>`;
     return (
       `<div class="ultra-row">` +
       `<div class="ultra-line ${cls}">` +
@@ -343,6 +351,7 @@
         `<div class="ultra-rate">レート ${fmtTokens(rate)}/時</div>` +
         ultraLine("5h", u.window5h.total, limits.limit5h, 5, rate) +
         ultraLine("週", u.weekly.total, limits.limitWeekly, 7 * 24, rate);
+      applyBarWidths(usageBody);
       return;
     }
 
@@ -365,6 +374,7 @@
         cost: cost.weekly,
         gauge: gauge(u.weekly.total, limits.limitWeekly, 7 * 24, rate),
       });
+    applyBarWidths(usageBody);
   }
 
   // ---- MCP ----
