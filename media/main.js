@@ -406,17 +406,19 @@
     return "¥" + Math.round(n).toLocaleString("ja-JP");
   }
 
-  // 費用対効果ゲージ: 月間API換算 ÷ プラン月額。break-even(1x)で満タン。
+  // 費用対効果ゲージ: 月間API換算 ÷ プラン月額。
+  // break-even(100%)まで=進捗。超えたら満タン金色(お得感)＋倍率。
   function roiGauge(apiCost, planUsd, usdJpy, taxIncl) {
     if (apiCost == null || !planUsd || planUsd <= 0) return "";
     const taxNote = taxIncl ? "税込" : "";
     const ratio = apiCost / planUsd;
+    const overBreakeven = ratio >= 1;
     const pct = Math.min(100, Math.round(ratio * 100));
-    const cls = ratio >= 1 ? "ok" : ratio >= 0.5 ? "warn" : "danger";
-    const label =
-      ratio >= 1
-        ? `費用対効果 <b>×${ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)}</b>`
-        : `費用対効果 <b>${Math.round(ratio * 100)}%</b>`;
+    const cls = overBreakeven ? "profit" : ratio >= 0.5 ? "warn" : "danger";
+    const xstr = ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1);
+    const label = overBreakeven
+      ? `費用対効果 <b>×${xstr}</b> <span class="deal">お得!</span>`
+      : `費用対効果 <b>${Math.round(ratio * 100)}%</b> <span class="cost-note">元取れまで</span>`;
     // 実質支払い（プラン月額）を円換算
     const payLine = usdJpy
       ? `<div class="roi-pay">実質支払い $${planUsd} ≈ ${fmtYen(planUsd * usdJpy)}/月　<span class="cost-note">${taxNote ? taxNote + "・" : ""}1$≈¥${usdJpy.toFixed(1)}</span></div>`
