@@ -73,8 +73,16 @@
     todoInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") submitTopAdd();
     });
-  // TODO入力欄にフォーカス中は背景再描画を抑止（編集中の取りこぼし防止）
-  document.getElementById("todos").addEventListener("focusin", () => { todoEditing = true; });
+  // テキスト入力(input/textarea)にフォーカス中だけ再描画を抑止（編集中の取りこぼし防止）。
+  // ボタンやselectは抑止しない（抑止するとグループ開閉やチェック等が更新されない）。
+  function isTextField(el) {
+    if (!el) return false;
+    if (el.tagName === "TEXTAREA") return true;
+    return el.tagName === "INPUT" && (el.type === "text" || el.type === "search");
+  }
+  document.getElementById("todos").addEventListener("focusin", (e) => {
+    todoEditing = isTextField(e.target);
+  });
   document.getElementById("todos").addEventListener("focusout", () => {
     setTimeout(() => { todoEditing = false; }, 50);
   });
