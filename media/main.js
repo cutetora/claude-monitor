@@ -410,8 +410,8 @@
     const cls = ratio >= 1 ? "ok" : ratio >= 0.5 ? "warn" : "danger";
     const label =
       ratio >= 1
-        ? `コスパ <b>×${ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)}</b>`
-        : `コスパ <b>${Math.round(ratio * 100)}%</b>`;
+        ? `費用対効果 <b>×${ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)}</b>`
+        : `費用対効果 <b>${Math.round(ratio * 100)}%</b>`;
     return (
       `<div class="roi">` +
       `<div class="bar gauge ${cls}"><span data-w="${pct}"></span></div>` +
