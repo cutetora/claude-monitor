@@ -127,6 +127,9 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
         mcp,
         cost,
         monthly: auto.monthly,
+        planMonthlyUsd:
+          (vscode.workspace.getConfiguration("claudeMonitor").get<number>("planMonthlyUsd", 0) || 0) ||
+          (plan?.monthlyUsd ?? 0),
         recentProjects,
         todos,
         plan,

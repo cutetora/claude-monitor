@@ -12,6 +12,17 @@ import * as path from "path";
 export interface PlanInfo {
   name: string; // 表示用 例 "Max 5x"
   raw: string; // 生の tier 文字列
+  monthlyUsd: number; // 推定月額($)。不明は0
+}
+
+/** tier 文字列から月額の目安($)を推定（変動するので設定で上書き可）。 */
+function estimateMonthlyUsd(raw: string): number {
+  const s = raw.toLowerCase();
+  if (s.includes("max") && s.includes("20")) return 200;
+  if (s.includes("max") && s.includes("5")) return 100;
+  if (s.includes("max")) return 100;
+  if (s.includes("pro")) return 20;
+  return 0;
 }
 
 function format(tier: string, sub: string): string {
@@ -33,7 +44,7 @@ export function collectPlan(): PlanInfo | null {
     const sub: string = o.subscriptionType || "";
     const name = format(tier, sub);
     if (!name) return null;
-    return { name, raw: tier || sub };
+    return { name, raw: tier || sub, monthlyUsd: estimateMonthlyUsd(tier || sub) };
   } catch {
     return null;
   }

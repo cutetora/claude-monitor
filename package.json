@@ -90,6 +90,11 @@
           "default": true,
           "description": "コスト$（API従量換算の目安）を表示する。定額プランでは実請求ではない"
         },
+        "claudeMonitor.planMonthlyUsd": {
+          "type": "number",
+          "default": 0,
+          "description": "プランの月額($)。0=契約ティアから自動推定。月間の元取れゲージ(API換算÷月額)に使う"
+        },
         "claudeMonitor.pricing": {
           "type": "object",
           "default": {

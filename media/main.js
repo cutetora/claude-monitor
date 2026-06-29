@@ -30,6 +30,7 @@
   // 使用量の表示モード: "full"(詳細) → "compact"(簡易) → "ultra"(超簡易)
   let viewMode = prev.viewMode || (prev.compact ? "compact" : "full");
   let lastUsage = null, lastLimits = null, lastCost = null, lastResets = null, lastMonthly = null;
+  let lastPlanUsd = 0, lastMonthlyCost = null;
   let allDone = []; // 完了系（running以外）の全配列
   let collapsedGroups = prev.collapsedGroups || {}; // TODOグループの畳み状態(project→true)
   let archiveOpen = prev.archiveOpen || {}; // アーカイブ(完了)の展開状態(projkey→true)
@@ -401,6 +402,24 @@
     return "$" + c.toFixed(3);
   }
 
+  // 元取れゲージ: 月間API換算 ÷ プラン月額。break-even(1x)で満タン。
+  function roiGauge(apiCost, planUsd) {
+    if (apiCost == null || !planUsd || planUsd <= 0) return "";
+    const ratio = apiCost / planUsd;
+    const pct = Math.min(100, Math.round(ratio * 100));
+    const cls = ratio >= 1 ? "ok" : ratio >= 0.5 ? "warn" : "danger";
+    const label =
+      ratio >= 1
+        ? `元取れ <b>×${ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)}</b>`
+        : `元取れまで <b>${Math.round(ratio * 100)}%</b>`;
+    return (
+      `<div class="roi">` +
+      `<div class="bar gauge ${cls}"><span data-w="${pct}"></span></div>` +
+      `<div class="gauge-row"><span>${label}（API $${apiCost >= 100 ? Math.round(apiCost) : apiCost.toFixed(1)} / プラン $${planUsd}）</span></div>` +
+      `</div>`
+    );
+  }
+
   function bucketBlock(title, b, opts) {
     if (!b) return "";
     opts = opts || {};
@@ -417,6 +436,7 @@
       `<div class="usage-head"><span>${esc(title)}</span><b title="実効トークン(cache読込を除く in+out+cache作)">${fmtTokens(b.effective)}</b></div>` +
       (opts.sub ? `<div class="usage-sub">${esc(opts.sub)}</div>` : "") +
       costLine +
+      (opts.extra || "") +
       (opts.gauge || "") +
       `<div class="usage-break">` +
       `<span>in ${fmtTokens(b.input)}</span>` +
@@ -511,11 +531,12 @@
         cost: cost.weekly,
         gauge: gauge(u.weekly.effective, limits.limitWeekly, 7 * 24, rate, limits.autoWeekly),
       }) +
-      // 月間は通常(full)表示のときだけ。上限ゲージ無しの参考値
+      // 月間は通常(full)表示のときだけ。上限ゲージ無しの参考値 + 元取れゲージ
       (viewMode === "full" && lastMonthly
         ? bucketBlock("月間 (直近30日・参考)", lastMonthly, {
             sub: "上限なし。使用量とAPI換算の参考値",
             cost: cost.monthly,
+            extra: roiGauge(cost.monthly, lastPlanUsd),
           })
         : "");
     applyBarWidths(usageBody);
@@ -812,9 +833,11 @@
   window.addEventListener("message", (event) => {
     const msg = event.data;
     if (msg.type === "data") {
-      const { workflows, usage, mcp, cost, monthly, recentProjects, todos, currentProject, plan, limits, resets, error, generatedAt } = msg.payload;
+      const { workflows, usage, mcp, cost, monthly, planMonthlyUsd, recentProjects, todos, currentProject, plan, limits, resets, error, generatedAt } = msg.payload;
       const planEl = document.getElementById("plan-badge");
       if (planEl) planEl.textContent = plan && plan.name ? plan.name : "";
+      lastPlanUsd = planMonthlyUsd || 0;
+      lastMonthlyCost = cost ? cost.monthly : null;
       renderUsage(usage, limits, cost, resets, monthly);
       renderMcp(mcp);
       renderProjects(recentProjects);

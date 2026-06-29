@@ -513,6 +513,12 @@ h2.sec {
   opacity: 0.6;
   color: var(--vscode-foreground);
 }
+.roi {
+  margin-top: 6px;
+}
+.roi .gauge-row {
+  font-size: 10px;
+}
 .usage-break {
   display: flex;
   flex-wrap: wrap;
