@@ -15,7 +15,8 @@ export interface Todo {
   title: string;
   detail: string; // 展開で見える詳細メモ
   done: boolean;
-  priority: Priority;
+  priority: Priority; // 優先度（着手順）
+  importance: Priority; // 重要性（本質的な重み）
   due: string | null; // ISO日付(YYYY-MM-DD) or null
   order: number; // プロジェクト内の並び順
   createdMs: number;
@@ -40,6 +41,12 @@ export function loadTodos(claudeDir: string): Todo[] {
   return [];
 }
 
+function pri(v: unknown): Priority {
+  return (["high", "med", "low", "none"] as Priority[]).includes(v as Priority)
+    ? (v as Priority)
+    : "none";
+}
+
 function normalize(t: Partial<Todo>): Todo {
   return {
     id: String(t.id || ""),
@@ -47,11 +54,8 @@ function normalize(t: Partial<Todo>): Todo {
     title: String(t.title || ""),
     detail: String(t.detail || ""),
     done: !!t.done,
-    priority: (["high", "med", "low", "none"] as Priority[]).includes(
-      t.priority as Priority
-    )
-      ? (t.priority as Priority)
-      : "none",
+    priority: pri(t.priority),
+    importance: pri(t.importance),
     due: t.due ? String(t.due) : null,
     order: typeof t.order === "number" ? t.order : 0,
     createdMs: typeof t.createdMs === "number" ? t.createdMs : 0,
@@ -81,6 +85,7 @@ export function addTodo(
     detail: "",
     done: false,
     priority: "none",
+    importance: "none",
     due: null,
     order: nextOrder,
     createdMs: nowMs,
@@ -98,7 +103,8 @@ export function patchTodo(
   if (typeof patch.title === "string") t.title = patch.title;
   if (typeof patch.detail === "string") t.detail = patch.detail;
   if (typeof patch.done === "boolean") t.done = patch.done;
-  if (patch.priority) t.priority = normalize({ priority: patch.priority }).priority;
+  if (patch.priority) t.priority = pri(patch.priority);
+  if (patch.importance) t.importance = pri(patch.importance);
   if (patch.due !== undefined) t.due = patch.due ? String(patch.due) : null;
   return todos;
 }

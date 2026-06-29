@@ -455,6 +455,10 @@
   }
   const PRI_ORDER = ["none", "low", "med", "high"];
   const PRI_LABEL = { none: "—", low: "低", med: "中", high: "高" };
+  // プロジェクトパスの表記ゆれ(大文字小文字/スラッシュ)を吸収してグループ統合
+  function projKey(p) {
+    return String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  }
 
   function todoRow(t) {
     const expanded = !!expandedTodos[t.id];
@@ -464,7 +468,8 @@
       `<button class="todo-check" title="完了切替">${t.done ? "☑" : "☐"}</button>` +
       `<button class="todo-caret" title="詳細">${expanded ? "▾" : "▸"}</button>` +
       `<span class="todo-title">${esc(t.title)}</span>` +
-      `<span class="todo-pri pri-${t.priority}" title="優先度">${PRI_LABEL[t.priority]}</span>` +
+      (t.importance && t.importance !== "none" ? `<span class="todo-imp imp-${t.importance}" title="重要性">★${PRI_LABEL[t.importance]}</span>` : "") +
+      `<span class="todo-pri pri-${t.priority}" title="優先度(クリックで変更)">${PRI_LABEL[t.priority]}</span>` +
       (t.due ? `<span class="todo-due">${esc(t.due)}</span>` : "");
     item.querySelector(".todo-check").addEventListener("click", () =>
       vscode.postMessage({ type: "todoSet", id: t.id, patch: { done: !t.done } })
@@ -497,10 +502,13 @@
       `<input class="td-title" type="text" value="${esc(t.title)}" placeholder="タイトル" />` +
       `<textarea class="td-note" rows="2" placeholder="詳細メモ">${esc(t.detail)}</textarea>` +
       `<div class="td-row">` +
-      `<label>優先 <select class="td-pri">` +
+      `<label>優先度 <select class="td-pri">` +
       PRI_ORDER.map((p) => `<option value="${p}"${p === t.priority ? " selected" : ""}>${PRI_LABEL[p]}</option>`).join("") +
       `</select></label>` +
-      `<label>期日 <input class="td-due" type="date" value="${t.due ? esc(t.due) : ""}" /></label>` +
+      `<label>重要性 <select class="td-imp">` +
+      PRI_ORDER.map((p) => `<option value="${p}"${p === t.importance ? " selected" : ""}>${PRI_LABEL[p]}</option>`).join("") +
+      `</select></label>` +
+      `<label>期限 <input class="td-due" type="date" value="${t.due ? esc(t.due) : ""}" /></label>` +
       `</div>` +
       `<div class="td-actions">` +
       `<button class="td-up" title="上へ">↑</button>` +
@@ -511,6 +519,7 @@
     d.querySelector(".td-title").addEventListener("change", (e) => send({ title: e.target.value }));
     d.querySelector(".td-note").addEventListener("change", (e) => send({ detail: e.target.value }));
     d.querySelector(".td-pri").addEventListener("change", (e) => send({ priority: e.target.value }));
+    d.querySelector(".td-imp").addEventListener("change", (e) => send({ importance: e.target.value }));
     d.querySelector(".td-due").addEventListener("change", (e) => send({ due: e.target.value || null }));
     d.querySelector(".td-up").addEventListener("click", () => vscode.postMessage({ type: "todoMove", id: t.id, dir: -1 }));
     d.querySelector(".td-down").addEventListener("click", () => vscode.postMessage({ type: "todoMove", id: t.id, dir: 1 }));
@@ -525,27 +534,34 @@
     todoCount.textContent = lastTodos.length;
     todoGroups.innerHTML = "";
 
-    // プロジェクトごとにグルーピング
-    const byProj = {};
-    for (const t of lastTodos) (byProj[t.project] = byProj[t.project] || []).push(t);
+    // プロジェクトごとにグルーピング（パス正規化キーで統合、表示は代表の原文）
+    const curKey = projKey(currentProject);
+    const groups = {}; // key -> {label, items}
+    for (const t of lastTodos) {
+      const k = projKey(t.project);
+      if (!groups[k]) groups[k] = { label: t.project, items: [] };
+      groups[k].items.push(t);
+    }
     // 現プロジェクトは空でも表示（追加先として）
-    if (currentProject && !byProj[currentProject]) byProj[currentProject] = [];
+    if (currentProject && !groups[curKey]) groups[curKey] = { label: currentProject, items: [] };
 
-    const projects = Object.keys(byProj).sort((a, b) => {
-      if (a === currentProject) return -1;
-      if (b === currentProject) return 1;
-      return baseName(a).localeCompare(baseName(b));
+    const keys = Object.keys(groups).sort((a, b) => {
+      if (a === curKey) return -1;
+      if (b === curKey) return 1;
+      return baseName(groups[a].label).localeCompare(baseName(groups[b].label));
     });
 
-    if (projects.length === 0) {
+    if (keys.length === 0) {
       todoGroups.innerHTML = `<div class="empty-msg">TODOなし。上の入力から追加。</div>`;
       return;
     }
 
-    for (const proj of projects) {
-      const items = byProj[proj].sort((a, b) => a.order - b.order);
-      const open = !collapsedGroups[proj];
+    for (const key of keys) {
+      const proj = groups[key].label;
+      const items = groups[key].items.sort((a, b) => a.order - b.order);
+      const open = !collapsedGroups[key];
       const remain = items.filter((t) => !t.done).length;
+      const isCurrent = key === curKey;
 
       const group = document.createElement("div");
       group.className = "todo-group";
@@ -553,10 +569,10 @@
       head.className = "todo-group-head";
       head.innerHTML =
         `<span class="caret">${open ? "▾" : "▸"}</span>` +
-        `<span class="tg-name" title="${esc(proj)}">${esc(baseName(proj))}${proj === currentProject ? " ●" : ""}</span>` +
+        `<span class="tg-name" title="${esc(proj)}">${esc(baseName(proj))}${isCurrent ? " ●" : ""}</span>` +
         `<span class="tg-count">${remain}/${items.length}</span>`;
       head.addEventListener("click", () => {
-        collapsedGroups[proj] = open; // open中ならtrue(畳む)
+        collapsedGroups[key] = open; // open中ならtrue(畳む)
         saveState();
         renderTodos(lastTodos, lastCurrentProject);
       });

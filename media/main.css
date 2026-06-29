@@ -728,6 +728,21 @@ h2.sec {
 .todo-pri.pri-none {
   opacity: 0.5;
 }
+.todo-imp {
+  font-size: 9px;
+  padding: 0 4px;
+  border-radius: 7px;
+  white-space: nowrap;
+}
+.todo-imp.imp-high {
+  color: var(--vscode-errorForeground, #f14c4c);
+}
+.todo-imp.imp-med {
+  color: var(--vscode-charts-orange, #d18616);
+}
+.todo-imp.imp-low {
+  color: var(--vscode-charts-blue, #519aba);
+}
 .todo-due {
   font-size: 9px;
   opacity: 0.7;
