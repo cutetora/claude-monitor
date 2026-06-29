@@ -727,6 +727,36 @@ h2.sec {
   padding-left: 6px;
   min-height: 2.6em; /* 最低2行ぶんは確保（窮屈さ回避） */
 }
+.todo-group-body.archive-body {
+  min-height: 0;
+  opacity: 0.75;
+}
+
+/* アーカイブ(完了)折りたたみ */
+.archive-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  background: transparent;
+  color: var(--vscode-foreground);
+  border: none;
+  cursor: pointer;
+  padding: 2px 2px 2px 6px;
+  font-size: 10px;
+  opacity: 0.7;
+  text-align: left;
+}
+.archive-head:hover {
+  opacity: 1;
+}
+.archive-head .caret {
+  width: 10px;
+}
+.archive-head .tg-count {
+  font-size: 9px;
+  opacity: 0.7;
+}
 
 /* TODOソートツール */
 .todo-tools {

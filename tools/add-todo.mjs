@@ -54,6 +54,29 @@ if (opt.list || opt._[0] === "list") {
   process.exit(0);
 }
 
+// set サブコマンド: 既存TODOの編集（Claudeが優先度を整理する用）
+//   node add-todo.mjs set --id <id> [--priority X] [--order N] [--done true|false]
+//                         [--due YYYY-MM-DD|null] [--title "..."]
+//   --id の代わりに --match "<タイトル部分一致>" でも対象指定可
+if (opt._[0] === "set") {
+  let target = null;
+  if (opt.id) target = todos.find((t) => t.id === opt.id);
+  else if (opt.match) target = todos.find((t) => t.title.includes(opt.match));
+  if (!target) {
+    console.error("対象TODOが見つからない (--id か --match を指定)");
+    process.exit(1);
+  }
+  if (opt.priority) target.priority = pri(opt.priority);
+  if (opt.order !== undefined) target.order = Number(opt.order);
+  if (opt.done !== undefined) target.done = opt.done === "true" || opt.done === true;
+  if (opt.due !== undefined) target.due = opt.due === "null" ? null : opt.due;
+  if (opt.title) target.title = opt.title;
+  if (opt.detail !== undefined) target.detail = opt.detail;
+  save(todos);
+  console.log(`更新: "${target.title}" (pri=${target.priority} order=${target.order} done=${target.done})`);
+  process.exit(0);
+}
+
 const title = (opt._[0] || "").trim();
 if (!title) {
   console.error('タイトルが必要: node add-todo.mjs "やること" [--project ...]');

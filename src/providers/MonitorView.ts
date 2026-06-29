@@ -304,7 +304,6 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
         <select id="todo-sort">
           <option value="manual">手動(D&D)</option>
           <option value="priority">優先度</option>
-          <option value="importance">重要性</option>
           <option value="due">期限</option>
           <option value="created">作成順</option>
         </select>

@@ -32,6 +32,7 @@
   let lastUsage = null, lastLimits = null, lastCost = null;
   let allDone = []; // 完了系（running以外）の全配列
   let collapsedGroups = prev.collapsedGroups || {}; // TODOグループの畳み状態(project→true)
+  let archiveOpen = prev.archiveOpen || {}; // アーカイブ(完了)の展開状態(projkey→true)
   let expandedTodos = prev.expandedTodos || {}; // TODO詳細の展開状態(id→true)
   let collapsedSections = prev.collapsedSections || {}; // セクション畳み状態(secId→true)
   let sectionOrder = prev.sectionOrder || null; // セクション並び順(id配列)
@@ -101,7 +102,7 @@
   });
 
   function saveState() {
-    vscode.setState({ oldOpen, selectedId, viewMode, collapsedGroups, expandedTodos, collapsedSections, sectionOrder, sortMode });
+    vscode.setState({ oldOpen, selectedId, viewMode, collapsedGroups, archiveOpen, expandedTodos, collapsedSections, sectionOrder, sortMode });
   }
 
   // ===== セクションのドラッグ&ドロップ並べ替え =====
@@ -548,7 +549,6 @@
       `<button class="todo-check" title="完了切替">${t.done ? "☑" : "☐"}</button>` +
       `<button class="todo-caret" title="詳細">${expanded ? "▾" : "▸"}</button>` +
       `<span class="todo-title">${esc(t.title)}</span>` +
-      (t.importance && t.importance !== "none" ? `<span class="todo-imp imp-${t.importance}" title="重要性">★${PRI_LABEL[t.importance]}</span>` : "") +
       `<span class="todo-pri pri-${t.priority}" title="優先度(クリックで変更)">${PRI_LABEL[t.priority]}</span>` +
       (t.due ? `<span class="todo-due">${esc(t.due)}</span>` : "");
     item.querySelector(".todo-check").addEventListener("click", () =>
@@ -602,8 +602,6 @@
     switch (sortMode) {
       case "priority":
         return arr.sort((a, b) => rank[b.priority] - rank[a.priority] || a.order - b.order);
-      case "importance":
-        return arr.sort((a, b) => rank[b.importance] - rank[a.importance] || a.order - b.order);
       case "due":
         return arr.sort((a, b) => {
           if (!a.due && !b.due) return a.order - b.order;
@@ -628,9 +626,6 @@
       `<label>優先度 <select class="td-pri">` +
       PRI_ORDER.map((p) => `<option value="${p}"${p === t.priority ? " selected" : ""}>${PRI_LABEL[p]}</option>`).join("") +
       `</select></label>` +
-      `<label>重要性 <select class="td-imp">` +
-      PRI_ORDER.map((p) => `<option value="${p}"${p === t.importance ? " selected" : ""}>${PRI_LABEL[p]}</option>`).join("") +
-      `</select></label>` +
       `<label>期限 <input class="td-due" type="date" value="${t.due ? esc(t.due) : ""}" /></label>` +
       `</div>` +
       `<div class="td-actions">` +
@@ -642,7 +637,6 @@
     d.querySelector(".td-title").addEventListener("change", (e) => send({ title: e.target.value }));
     d.querySelector(".td-note").addEventListener("change", (e) => send({ detail: e.target.value }));
     d.querySelector(".td-pri").addEventListener("change", (e) => send({ priority: e.target.value }));
-    d.querySelector(".td-imp").addEventListener("change", (e) => send({ importance: e.target.value }));
     d.querySelector(".td-due").addEventListener("change", (e) => send({ due: e.target.value || null }));
     d.querySelector(".td-up").addEventListener("click", () => vscode.postMessage({ type: "todoMove", id: t.id, dir: -1 }));
     d.querySelector(".td-down").addEventListener("click", () => vscode.postMessage({ type: "todoMove", id: t.id, dir: 1 }));
@@ -659,9 +653,9 @@
       if (dragKind !== "todo" || !draggedTodoId) return;
       e.preventDefault();
       e.stopPropagation();
-      // 対象グループの現在の並び（order順）の id 列
+      // 対象グループの未完了(アクティブ)だけを並べ替え対象にする
       let ids = lastTodos
-        .filter((t) => projKey(t.project) === key)
+        .filter((t) => projKey(t.project) === key && !t.done)
         .sort((a, b) => a.order - b.order)
         .map((t) => t.id)
         .filter((id) => id !== draggedTodoId);
@@ -730,13 +724,37 @@
       group.appendChild(head);
 
       if (open) {
+        const active = items.filter((t) => !t.done);
+        const archived = items.filter((t) => t.done);
+
         const body = document.createElement("div");
         body.className = "todo-group-body";
         body.dataset.projkey = key;
         body.dataset.projpath = proj;
-        for (const t of items) body.appendChild(todoRow(t));
+        for (const t of active) body.appendChild(todoRow(t));
         if (sortMode === "manual") attachTodoDnd(body, key, proj);
         group.appendChild(body);
+
+        if (archived.length) {
+          const aOpen = !!archiveOpen[key];
+          const aHead = document.createElement("button");
+          aHead.className = "archive-head";
+          aHead.innerHTML =
+            `<span class="caret">${aOpen ? "▾" : "▸"}</span>` +
+            `<span>アーカイブ(完了)</span><span class="tg-count">${archived.length}</span>`;
+          aHead.addEventListener("click", () => {
+            archiveOpen[key] = !aOpen;
+            saveState();
+            renderTodos(lastTodos, lastCurrentProject);
+          });
+          group.appendChild(aHead);
+          if (aOpen) {
+            const abody = document.createElement("div");
+            abody.className = "todo-group-body archive-body";
+            for (const t of archived) abody.appendChild(todoRow(t));
+            group.appendChild(abody);
+          }
+        }
       }
       todoGroups.appendChild(group);
     }

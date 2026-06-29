@@ -12,6 +12,7 @@ import * as path from "path";
  */
 export class ClaudeWatcher {
   private watcher?: fs.FSWatcher;
+  private rootWatcher?: fs.FSWatcher;
   private pollTimer?: NodeJS.Timeout;
   private debounceTimer?: NodeJS.Timeout;
 
@@ -46,6 +47,16 @@ export class ClaudeWatcher {
           }
         }
       );
+      // ~/.claude 直下の TODO ファイル（Claude が外部編集しても反映させる）
+      try {
+        this.rootWatcher = fs.watch(this.claudeDir, (_e, filename) => {
+          if (!filename || path.basename(filename.toString()) === "claude-monitor-todos.json") {
+            this.fire();
+          }
+        });
+      } catch {
+        /* 直下監視できなくても致命的でない */
+      }
     } catch {
       // recursive 非対応プラットフォーム等 → ポーリングにフォールバック
       this.startPolling();
@@ -65,6 +76,7 @@ export class ClaudeWatcher {
   dispose() {
     if (this.debounceTimer) clearTimeout(this.debounceTimer);
     if (this.pollTimer) clearInterval(this.pollTimer);
+    this.rootWatcher?.close();
     this.watcher?.close();
   }
 }
