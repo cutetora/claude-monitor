@@ -414,10 +414,10 @@
     const ratio = apiCost / planUsd;
     const overBreakeven = ratio >= 1;
     const pct = Math.min(100, Math.round(ratio * 100));
-    const cls = overBreakeven ? "profit" : ratio >= 0.5 ? "warn" : "danger";
+    const cls = overBreakeven ? "over" : "ok";
     const xstr = ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1);
     const label = overBreakeven
-      ? `費用対効果 <b>×${xstr}</b> <span class="deal">お得!</span>`
+      ? `費用対効果 <b>×${xstr}</b>`
       : `費用対効果 <b>${Math.round(ratio * 100)}%</b> <span class="cost-note">元取れまで</span>`;
     // 実質支払い（プラン月額）を円換算
     const payLine = usdJpy
@@ -503,12 +503,13 @@
     }
     return null;
   }
-  // リセットまでの残り時間バー（5h周期に対する割合。減っていく）
+  // リセットまでの残り時間バー（5h周期の経過割合。左→右に伸び、満タンでリセット）
   function resetBarHtml(r) {
     if (!r) return "";
-    const pct = Math.max(0, Math.min(100, Math.round((r.ms / (5 * 3600 * 1000)) * 100)));
+    const total = 5 * 3600 * 1000;
+    const elapsed = Math.max(0, Math.min(100, Math.round(((total - r.ms) / total) * 100)));
     return (
-      `<div class="bar reset-bar"><span data-w="${pct}"></span></div>` +
+      `<div class="bar reset-bar"><span data-w="${elapsed}"></span></div>` +
       `<div class="gauge-row"><span>5hリセットまで 約${fmtDuration(r.ms / 3600000)}</span>` +
       `<span>${r.calibrated ? "較正" : "推定"}</span></div>`
     );

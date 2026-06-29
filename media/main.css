@@ -528,19 +528,13 @@ h2.sec {
 .roi .gauge-row {
   font-size: 10px;
 }
-/* 元取れ超え=お得: 金色グラデで満タン強調 */
-.bar.gauge.profit > span {
-  background: linear-gradient(90deg, #c98a00, #f5c518 45%, #ffd86b);
-  box-shadow: 0 0 5px rgba(245, 197, 24, 0.6);
-}
-.deal {
-  font-size: 10px;
-  font-weight: 700;
-  color: #7a5200;
-  background: linear-gradient(90deg, #f5c518, #ffd86b);
-  padding: 0 6px;
-  border-radius: 8px;
-  margin-left: 4px;
+/* 100%まで=緑(.ok)。break-even超え=緑→ティールのグラデで上品に */
+.bar.gauge.over > span {
+  background: linear-gradient(
+    90deg,
+    var(--vscode-charts-green, #3fb950),
+    #2eaa8f
+  );
 }
 .roi-pay {
   font-size: 11px;
