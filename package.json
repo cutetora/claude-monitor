@@ -93,7 +93,12 @@
         "claudeMonitor.planMonthlyUsd": {
           "type": "number",
           "default": 0,
-          "description": "プランの月額($)。0=契約ティアから自動推定。月間の費用対効果ゲージ(API換算÷月額)に使う"
+          "description": "プランの月額($・税込で指定)。0=自動(公式定価に税率を上乗せ)。手動指定時は税込の最終額を入れる(税は再加算しない)"
+        },
+        "claudeMonitor.taxRate": {
+          "type": "number",
+          "default": 0.1,
+          "description": "プラン月額にかかる消費税率(日本は0.1)。自動取得の公式定価(税抜)に上乗せして税込表示する。手動planMonthlyUsd指定時は加算しない"
         },
         "claudeMonitor.usdJpyRate": {
           "type": "number",

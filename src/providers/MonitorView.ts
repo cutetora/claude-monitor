@@ -155,9 +155,15 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
         mcp,
         cost,
         monthly: auto.monthly,
-        planMonthlyUsd:
-          (vscode.workspace.getConfiguration("claudeMonitor").get<number>("planMonthlyUsd", 0) || 0) ||
-          (plan?.monthlyUsd ?? 0),
+        ...(() => {
+          const c = vscode.workspace.getConfiguration("claudeMonitor");
+          const ovr = c.get<number>("planMonthlyUsd", 0) || 0;
+          const taxRate = c.get<number>("taxRate", 0.1) || 0;
+          const base = plan?.monthlyUsd ?? 0;
+          // 手動指定は税込の最終額として尊重。自動は公式定価(税抜)に税を上乗せ。
+          const planUsd = ovr > 0 ? ovr : Math.round(base * (1 + taxRate));
+          return { planMonthlyUsd: planUsd, planTaxIncluded: ovr <= 0 && taxRate > 0 };
+        })(),
         usdJpy: this.ensureFx() ?? null,
         recentProjects,
         todos,
