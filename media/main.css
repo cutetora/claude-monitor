@@ -529,12 +529,9 @@ h2.sec {
   font-size: 10px;
 }
 /* 100%まで=緑(.ok)。break-even超え=緑→ティールのグラデで上品に */
+/* break-even(100%)到達=単色ティール。緑(進捗中)とはっきり区別 */
 .bar.gauge.over > span {
-  background: linear-gradient(
-    90deg,
-    var(--vscode-charts-green, #3fb950),
-    #2eaa8f
-  );
+  background: #1aa67c;
 }
 .roi-pay {
   font-size: 11px;
