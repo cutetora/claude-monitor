@@ -367,6 +367,18 @@ h2.sec {
   opacity: 0.6;
   margin-top: 2px;
 }
+.usage-cost {
+  font-size: 12px;
+  font-weight: 600;
+  margin-top: 4px;
+  color: var(--vscode-charts-green, #3fb950);
+}
+.cost-note {
+  font-size: 9px;
+  font-weight: 400;
+  opacity: 0.6;
+  color: var(--vscode-foreground);
+}
 .usage-break {
   display: flex;
   flex-wrap: wrap;

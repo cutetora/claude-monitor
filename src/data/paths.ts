@@ -2,9 +2,24 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 
+import { PricingTable } from "./cost";
+
 export interface UsageLimits {
   limit5h: number;
   limitWeekly: number;
+}
+
+export interface CostConfig {
+  showCost: boolean;
+  pricing: PricingTable;
+}
+
+export function resolveCostConfig(): CostConfig {
+  const cfg = vscode.workspace.getConfiguration("claudeMonitor");
+  return {
+    showCost: cfg.get<boolean>("showCost", true),
+    pricing: cfg.get<PricingTable>("pricing", {}) || {},
+  };
 }
 
 /** 推定上限（設定値）。0 は「未設定＝ゲージ非表示」を意味する。 */

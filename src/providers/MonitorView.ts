@@ -2,7 +2,8 @@ import * as vscode from "vscode";
 import { collectWorkflows, WorkflowInfo } from "../data/workflows";
 import { collectUsage, UsageSummary } from "../data/usage";
 import { collectMcp, McpSummary } from "../data/mcp";
-import { resolveClaudeDir, resolveLimits } from "../data/paths";
+import { estimateCost } from "../data/cost";
+import { resolveClaudeDir, resolveLimits, resolveCostConfig } from "../data/paths";
 
 export class MonitorViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = "claudeMonitor.view";
@@ -41,12 +42,21 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     }
+    const costCfg = resolveCostConfig();
+    let cost: { window5h: number | null; weekly: number | null } | undefined;
+    if (usage && costCfg.showCost) {
+      cost = {
+        window5h: estimateCost(usage.window5h, costCfg.pricing),
+        weekly: estimateCost(usage.weekly, costCfg.pricing),
+      };
+    }
     this.view.webview.postMessage({
       type: "data",
       payload: {
         workflows,
         usage,
         mcp,
+        cost,
         limits: resolveLimits(),
         error,
         generatedAt: Date.now(),

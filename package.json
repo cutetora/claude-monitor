@@ -74,6 +74,21 @@
           "type": "number",
           "default": 3500000000,
           "description": "週間の推定トークン上限（要較正・0でゲージ非表示）"
+        },
+        "claudeMonitor.showCost": {
+          "type": "boolean",
+          "default": true,
+          "description": "コスト$（API従量換算の目安）を表示する。定額プランでは実請求ではない"
+        },
+        "claudeMonitor.pricing": {
+          "type": "object",
+          "default": {
+            "opus": { "in": 15, "out": 75, "cacheWrite": 18.75, "cacheRead": 1.5 },
+            "sonnet": { "in": 3, "out": 15, "cacheWrite": 3.75, "cacheRead": 0.3 },
+            "haiku": { "in": 1, "out": 5, "cacheWrite": 1.25, "cacheRead": 0.1 },
+            "default": { "in": 3, "out": 15, "cacheWrite": 3.75, "cacheRead": 0.3 }
+          },
+          "description": "モデル別単価表（$/Mtok）。キーはモデル名へ部分一致。価格は変動するので現行値に調整可。in/out/cacheWrite/cacheRead"
         }
       }
     }

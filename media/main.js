@@ -263,6 +263,13 @@
     );
   }
 
+  function fmtCost(c) {
+    if (c == null) return "";
+    if (c >= 100) return "$" + c.toFixed(0);
+    if (c >= 1) return "$" + c.toFixed(2);
+    return "$" + c.toFixed(3);
+  }
+
   function bucketBlock(title, b, opts) {
     if (!b) return "";
     opts = opts || {};
@@ -270,10 +277,15 @@
       .sort((a, c) => c[1] - a[1])
       .map(([m, v]) => `${esc(shortModel(m))} ${fmtTokens(v)}`)
       .join(" · ");
+    const costLine =
+      opts.cost != null
+        ? `<div class="usage-cost">${fmtCost(opts.cost)} <span class="cost-note">API換算の目安</span></div>`
+        : "";
     return (
       `<div class="usage-card">` +
       `<div class="usage-head"><span>${esc(title)}</span><b>${fmtTokens(b.total)}</b></div>` +
       (opts.sub ? `<div class="usage-sub">${esc(opts.sub)}</div>` : "") +
+      costLine +
       (opts.gauge || "") +
       `<div class="usage-break">` +
       `<span>in ${fmtTokens(b.input)}</span>` +
@@ -286,9 +298,10 @@
     );
   }
 
-  function renderUsage(u, limits) {
+  function renderUsage(u, limits, cost) {
     if (!u) { usageBody.innerHTML = `<div class="empty-msg">集計中…</div>`; return; }
     limits = limits || {};
+    cost = cost || {};
     const rate = u.ratePerHour || 0;
 
     let resetSub = "";
@@ -303,9 +316,11 @@
       rateLine +
       bucketBlock("5時間窓", u.window5h, {
         sub: resetSub,
+        cost: cost.window5h,
         gauge: gauge(u.window5h.total, limits.limit5h, 5, rate),
       }) +
       bucketBlock("週間 (直近7日)", u.weekly, {
+        cost: cost.weekly,
         gauge: gauge(u.weekly.total, limits.limitWeekly, 7 * 24, rate),
       });
   }
@@ -342,8 +357,8 @@
   window.addEventListener("message", (event) => {
     const msg = event.data;
     if (msg.type === "data") {
-      const { workflows, usage, mcp, limits, error, generatedAt } = msg.payload;
-      renderUsage(usage, limits);
+      const { workflows, usage, mcp, cost, limits, error, generatedAt } = msg.payload;
+      renderUsage(usage, limits, cost);
       renderMcp(mcp);
       render(workflows || []);
       const t = new Date(generatedAt).toLocaleTimeString();
