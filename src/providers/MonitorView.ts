@@ -51,6 +51,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     webviewView.webview.onDidReceiveMessage((msg) => {
       if (msg?.type === "refresh") this.refresh();
       else if (msg?.type === "calibrate") this.handleCalibrate();
+      else if (msg?.type === "autoCalibrate") this.handleAutoCalibrate();
       else if (msg?.type === "openProject" && typeof msg.path === "string") {
         const uri = vscode.Uri.file(msg.path);
         vscode.commands.executeCommand("vscode.openFolder", uri, {
@@ -120,6 +121,21 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
         generatedAt: Date.now(),
       },
     });
+  }
+
+  /** ログから上限を自動推定し直す（手動較正を解除して自動モードに戻す）。 */
+  private async handleAutoCalibrate() {
+    const dir = resolveClaudeDir();
+    const cfg = vscode.workspace.getConfiguration("claudeMonitor");
+    await cfg.update("limit5hTokens", 0, vscode.ConfigurationTarget.Global);
+    await cfg.update("limitWeeklyTokens", 0, vscode.ConfigurationTarget.Global);
+    this.autoCache = undefined; // キャッシュ破棄で即再計算
+    this.autoCalcMs = 0;
+    const auto = this.getAutoLimits(dir);
+    this.refresh();
+    vscode.window.showInformationMessage(
+      `Claude Monitor: ログから自動設定しました（5h上限≈${fmtTok(auto.auto5h)} / 週≈${fmtTok(auto.autoWeekly)}・実績ピーク基準）。`
+    );
   }
 
   /**
@@ -301,11 +317,13 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
   </header>
   <main id="sections">
   <section id="usage">
-    <h2><span class="drag-handle" draggable="true" title="ドラッグで並べ替え">⠿</span> 使用量 <span id="plan-badge" class="plan-badge"></span>
+    <h2><span class="drag-handle" draggable="true" title="ドラッグで並べ替え">⠿</span> 使用量 <span id="plan-badge" class="plan-badge"></span></h2>
+    <div class="usage-tools">
       <button id="mode-compact" class="mini-btn" title="内訳を畳む簡易表示">簡易</button>
       <button id="mode-ultra" class="mini-btn" title="MAX/使用率/現ペースだけの超簡易">超簡易</button>
-      <button id="calibrate" class="mini-btn" title="/usage の%を入力して推定上限を較正">較正</button>
-    </h2>
+      <button id="auto-calib" class="mini-btn" title="ログから上限を自動推定し直す(自動モードに戻す)">自動</button>
+      <button id="calibrate" class="mini-btn" title="/usage の%とリセット時刻を入力して較正">較正</button>
+    </div>
     <div id="usage-body"></div>
   </section>
   <section id="workflows" class="sec-collapsible">

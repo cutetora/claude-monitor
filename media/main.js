@@ -51,6 +51,12 @@
       vscode.postMessage({ type: "calibrate" });
     });
   }
+  const autoBtn = document.getElementById("auto-calib");
+  if (autoBtn) {
+    autoBtn.addEventListener("click", () => {
+      vscode.postMessage({ type: "autoCalibrate" });
+    });
+  }
 
   function setMode(target) {
     // 同じボタンを再度押したら full に戻す（トグル動作）

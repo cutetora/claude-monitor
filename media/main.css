@@ -529,6 +529,16 @@ h2.sec {
   border-top: 1px dashed var(--vscode-panel-border, rgba(128, 128, 128, 0.2));
 }
 
+.usage-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.usage-tools .mini-btn {
+  margin-left: 0;
+}
+
 .rate-line {
   font-size: 11px;
   opacity: 0.85;
