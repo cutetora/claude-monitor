@@ -30,7 +30,7 @@
   // 使用量の表示モード: "full"(詳細) → "compact"(簡易) → "ultra"(超簡易)
   let viewMode = prev.viewMode || (prev.compact ? "compact" : "full");
   let lastUsage = null, lastLimits = null, lastCost = null, lastResets = null, lastMonthly = null;
-  let lastPlanUsd = 0, lastMonthlyCost = null;
+  let lastPlanUsd = 0, lastMonthlyCost = null, lastUsdJpy = null;
   let allDone = []; // 完了系（running以外）の全配列
   let collapsedGroups = prev.collapsedGroups || {}; // TODOグループの畳み状態(project→true)
   let archiveOpen = prev.archiveOpen || {}; // アーカイブ(完了)の展開状態(projkey→true)
@@ -402,8 +402,12 @@
     return "$" + c.toFixed(3);
   }
 
-  // 元取れゲージ: 月間API換算 ÷ プラン月額。break-even(1x)で満タン。
-  function roiGauge(apiCost, planUsd) {
+  function fmtYen(n) {
+    return "¥" + Math.round(n).toLocaleString("ja-JP");
+  }
+
+  // 費用対効果ゲージ: 月間API換算 ÷ プラン月額。break-even(1x)で満タン。
+  function roiGauge(apiCost, planUsd, usdJpy) {
     if (apiCost == null || !planUsd || planUsd <= 0) return "";
     const ratio = apiCost / planUsd;
     const pct = Math.min(100, Math.round(ratio * 100));
@@ -412,10 +416,15 @@
       ratio >= 1
         ? `費用対効果 <b>×${ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)}</b>`
         : `費用対効果 <b>${Math.round(ratio * 100)}%</b>`;
+    // 実質支払い（プラン月額）を円換算
+    const payLine = usdJpy
+      ? `<div class="roi-pay">実質支払い $${planUsd} ≈ ${fmtYen(planUsd * usdJpy)}/月　<span class="cost-note">1$≈¥${usdJpy.toFixed(1)}</span></div>`
+      : `<div class="roi-pay">実質支払い $${planUsd}/月　<span class="cost-note">為替取得中…</span></div>`;
     return (
       `<div class="roi">` +
       `<div class="bar gauge ${cls}"><span data-w="${pct}"></span></div>` +
       `<div class="gauge-row"><span>${label}（API $${apiCost >= 100 ? Math.round(apiCost) : apiCost.toFixed(1)} / プラン $${planUsd}）</span></div>` +
+      payLine +
       `</div>`
     );
   }
@@ -536,7 +545,7 @@
         ? bucketBlock("月間 (直近30日・参考)", lastMonthly, {
             sub: "上限なし。使用量とAPI換算の参考値",
             cost: cost.monthly,
-            extra: roiGauge(cost.monthly, lastPlanUsd),
+            extra: roiGauge(cost.monthly, lastPlanUsd, lastUsdJpy),
           })
         : "");
     applyBarWidths(usageBody);
@@ -833,11 +842,12 @@
   window.addEventListener("message", (event) => {
     const msg = event.data;
     if (msg.type === "data") {
-      const { workflows, usage, mcp, cost, monthly, planMonthlyUsd, recentProjects, todos, currentProject, plan, limits, resets, error, generatedAt } = msg.payload;
+      const { workflows, usage, mcp, cost, monthly, planMonthlyUsd, usdJpy, recentProjects, todos, currentProject, plan, limits, resets, error, generatedAt } = msg.payload;
       const planEl = document.getElementById("plan-badge");
       if (planEl) planEl.textContent = plan && plan.name ? plan.name : "";
       lastPlanUsd = planMonthlyUsd || 0;
       lastMonthlyCost = cost ? cost.monthly : null;
+      lastUsdJpy = usdJpy || null;
       renderUsage(usage, limits, cost, resets, monthly);
       renderMcp(mcp);
       renderProjects(recentProjects);

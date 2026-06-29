@@ -519,6 +519,11 @@ h2.sec {
 .roi .gauge-row {
   font-size: 10px;
 }
+.roi-pay {
+  font-size: 11px;
+  font-weight: 600;
+  margin-top: 3px;
+}
 .usage-break {
   display: flex;
   flex-wrap: wrap;

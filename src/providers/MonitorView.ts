@@ -6,6 +6,7 @@ import { estimateCost } from "../data/cost";
 import { collectRecentProjects, RecentProject } from "../data/projects";
 import { collectPlan, PlanInfo } from "../data/plan";
 import { computeAutoLimits, AutoLimits } from "../data/autolimit";
+import { fetchUsdJpy } from "../data/fxrate";
 import {
   loadTodos,
   saveTodos,
@@ -23,8 +24,35 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
   private autoCache?: AutoLimits;
   private autoCalcMs = 0;
+  private fxRate?: number;
+  private fxAtMs = 0;
+  private fxInFlight = false;
 
   constructor(private readonly extensionUri: vscode.Uri) {}
+
+  /** USD/JPY を取得（設定優先・6h キャッシュ・非同期で取れたら再描画）。 */
+  private ensureFx(): number | undefined {
+    const manual = vscode.workspace
+      .getConfiguration("claudeMonitor")
+      .get<number>("usdJpyRate", 0);
+    if (manual && manual > 0) return manual;
+    const now = Date.now();
+    if (!this.fxInFlight && (!this.fxRate || now - this.fxAtMs > 6 * 3600 * 1000)) {
+      this.fxInFlight = true;
+      fetchUsdJpy()
+        .then((r) => {
+          if (r) {
+            this.fxRate = r;
+            this.fxAtMs = Date.now();
+            this.refresh();
+          }
+        })
+        .finally(() => {
+          this.fxInFlight = false;
+        });
+    }
+    return this.fxRate;
+  }
 
   /** 自動上限（実績ピーク）。重いので10分キャッシュ。 */
   private getAutoLimits(dir: string): AutoLimits {
@@ -130,6 +158,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
         planMonthlyUsd:
           (vscode.workspace.getConfiguration("claudeMonitor").get<number>("planMonthlyUsd", 0) || 0) ||
           (plan?.monthlyUsd ?? 0),
+        usdJpy: this.ensureFx() ?? null,
         recentProjects,
         todos,
         plan,

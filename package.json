@@ -93,7 +93,12 @@
         "claudeMonitor.planMonthlyUsd": {
           "type": "number",
           "default": 0,
-          "description": "プランの月額($)。0=契約ティアから自動推定。月間の元取れゲージ(API換算÷月額)に使う"
+          "description": "プランの月額($)。0=契約ティアから自動推定。月間の費用対効果ゲージ(API換算÷月額)に使う"
+        },
+        "claudeMonitor.usdJpyRate": {
+          "type": "number",
+          "default": 0,
+          "description": "USD→JPY 為替レート。0=公開為替APIから自動取得(6hキャッシュ)。手動で固定したい場合のみ数値を入れる"
         },
         "claudeMonitor.pricing": {
           "type": "object",
