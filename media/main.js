@@ -302,7 +302,7 @@
         : "";
     return (
       `<div class="usage-card">` +
-      `<div class="usage-head"><span>${esc(title)}</span><b>${fmtTokens(b.total)}</b></div>` +
+      `<div class="usage-head"><span>${esc(title)}</span><b title="実効トークン(cache読込を除く in+out+cache作)">${fmtTokens(b.effective)}</b></div>` +
       (opts.sub ? `<div class="usage-sub">${esc(opts.sub)}</div>` : "") +
       costLine +
       (opts.gauge || "") +
@@ -348,9 +348,9 @@
 
     if (viewMode === "ultra") {
       usageBody.innerHTML =
-        `<div class="ultra-rate">レート ${fmtTokens(rate)}/時</div>` +
-        ultraLine("5h", u.window5h.total, limits.limit5h, 5, rate) +
-        ultraLine("週", u.weekly.total, limits.limitWeekly, 7 * 24, rate);
+        `<div class="ultra-rate">レート ${fmtTokens(rate)}/時（実効）</div>` +
+        ultraLine("5h", u.window5h.effective, limits.limit5h, 5, rate) +
+        ultraLine("週", u.weekly.effective, limits.limitWeekly, 7 * 24, rate);
       applyBarWidths(usageBody);
       return;
     }
@@ -361,18 +361,18 @@
       if (left > 0) resetSub = "最古分のリセットまで 約" + fmtDuration(left / 3600000);
     }
 
-    const rateLine = `<div class="rate-line">消費レート: <b>${fmtTokens(rate)}/時</b>（直近1時間）</div>`;
+    const rateLine = `<div class="rate-line" title="cache読込を除く実効トークン">消費レート: <b>${fmtTokens(rate)}/時</b>（直近1h・実効）</div>`;
 
     usageBody.innerHTML =
       rateLine +
       bucketBlock("5時間窓", u.window5h, {
         sub: resetSub,
         cost: cost.window5h,
-        gauge: gauge(u.window5h.total, limits.limit5h, 5, rate),
+        gauge: gauge(u.window5h.effective, limits.limit5h, 5, rate),
       }) +
       bucketBlock("週間 (直近7日)", u.weekly, {
         cost: cost.weekly,
-        gauge: gauge(u.weekly.total, limits.limitWeekly, 7 * 24, rate),
+        gauge: gauge(u.weekly.effective, limits.limitWeekly, 7 * 24, rate),
       });
     applyBarWidths(usageBody);
   }

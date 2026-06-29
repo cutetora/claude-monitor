@@ -82,32 +82,59 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     }
     const cfg = vscode.workspace.getConfiguration("claudeMonitor");
 
-    const ask = async (label: string, used: number, key: string) => {
+    // 戻り値: "cancelled"(Esc) | "skipped"(空Enter) | number(較正値) | "zero"(集計0で不可)
+    const ask = async (
+      label: string,
+      used: number,
+      key: string
+    ): Promise<"cancelled" | "skipped" | "zero" | number> => {
       const v = await vscode.window.showInputBox({
         title: `Claude Monitor 較正 — ${label}`,
-        prompt: `/usage に表示されている「${label}」の使用率(%)を入力（空でスキップ）。現在の集計: ${fmtTok(used)} tok`,
+        ignoreFocusOut: true, // /usage を別画面で見ながら入力するため必須
+        prompt: `/usage の「${label}」使用率(%)を入力（空Enterでスキップ / Escで中止）。現在の実効集計: ${fmtTok(used)} tok`,
         validateInput: (s) =>
           !s.trim() || /^\d{1,3}(\.\d+)?$/.test(s.trim())
             ? null
             : "0〜100 の数値を入れてね",
       });
-      if (v && v.trim()) {
-        const pct = parseFloat(v.trim());
-        if (pct > 0 && pct <= 100 && used > 0) {
-          const limit = Math.round(used / (pct / 100));
-          await cfg.update(key, limit, vscode.ConfigurationTarget.Global);
-          return limit;
-        }
-      }
-      return null;
+      if (v === undefined) return "cancelled"; // Esc
+      if (!v.trim()) return "skipped"; // 空Enter
+      const pct = parseFloat(v.trim());
+      if (!(pct > 0 && pct <= 100)) return "skipped";
+      if (used <= 0) return "zero"; // 集計0だと逆算不能
+      const limit = Math.round(used / (pct / 100));
+      await cfg.update(key, limit, vscode.ConfigurationTarget.Global);
+      return limit;
     };
 
-    const l5 = await ask("5時間窓", usage.window5h.total, "limit5hTokens");
-    const lw = await ask("週間", usage.weekly.total, "limitWeeklyTokens");
+    const updated: string[] = [];
+    const r5 = await ask("5時間窓", usage.window5h.effective, "limit5hTokens");
+    if (r5 === "cancelled") return; // 中止なら週間は尋ねない
+    if (r5 === "zero") {
+      vscode.window.showWarningMessage(
+        "Claude Monitor: 5時間窓の実効集計が0tokのため較正できません（少し使ってから再試行）。"
+      );
+    } else if (typeof r5 === "number") {
+      updated.push(`5h上限=${fmtTok(r5)}`);
+    }
+
+    const rw = await ask("週間", usage.weekly.effective, "limitWeeklyTokens");
+    if (rw === "zero") {
+      vscode.window.showWarningMessage(
+        "Claude Monitor: 週間の実効集計が0tokのため較正できません。"
+      );
+    } else if (typeof rw === "number") {
+      updated.push(`週間上限=${fmtTok(rw)}`);
+    }
+
     this.refresh();
-    if (l5 !== null || lw !== null) {
+    if (updated.length) {
       vscode.window.showInformationMessage(
-        "Claude Monitor: 推定上限を較正しました。"
+        "Claude Monitor: 較正しました（" + updated.join(" / ") + "）。"
+      );
+    } else if (rw !== "cancelled") {
+      vscode.window.showInformationMessage(
+        "Claude Monitor: 較正をスキップしました（変更なし）。"
       );
     }
   }

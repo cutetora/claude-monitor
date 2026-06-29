@@ -20,7 +20,8 @@ export interface TokenBucket {
   output: number;
   cacheWrite: number;
   cacheRead: number;
-  total: number;
+  total: number; // 全部込み（cache読含む）。内訳表示・コスト用
+  effective: number; // 実効 = input+output+cacheWrite（cache読を除く）。ゲージ/レート/較正用
   byModel: Record<string, number>; // モデル別 合計トークン
 }
 
@@ -28,13 +29,21 @@ export interface UsageSummary {
   window5h: TokenBucket;
   weekly: TokenBucket;
   last1h: TokenBucket; // 直近1時間（消費レート算出用）
-  ratePerHour: number; // 直近1時間の総トークン = tokens/h
+  ratePerHour: number; // 直近1時間の実効トークン = effective tokens/h
   oldestInWindowMs: number | null; // 5h窓内の最古エントリ（リセット目安に使う）
   generatedAt: number;
 }
 
 function emptyBucket(): TokenBucket {
-  return { input: 0, output: 0, cacheWrite: 0, cacheRead: 0, total: 0, byModel: {} };
+  return {
+    input: 0,
+    output: 0,
+    cacheWrite: 0,
+    cacheRead: 0,
+    total: 0,
+    effective: 0,
+    byModel: {},
+  };
 }
 
 interface RawUsage {
@@ -59,6 +68,7 @@ function addLine(
   bucket.cacheRead += cr;
   const sum = inp + out + cw + cr;
   bucket.total += sum;
+  bucket.effective += inp + out + cw; // cache読を除く実効トークン
   // 合成メッセージや 0 トークン行はモデル別内訳に出さない
   if (sum > 0 && model !== "<synthetic>") {
     bucket.byModel[model] = (bucket.byModel[model] || 0) + sum;
@@ -152,7 +162,7 @@ export function collectUsage(claudeDir: string): UsageSummary {
     window5h,
     weekly,
     last1h,
-    ratePerHour: last1h.total,
+    ratePerHour: last1h.effective,
     oldestInWindowMs,
     generatedAt: now,
   };
