@@ -33,7 +33,19 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
       try {
         this.autoCache = computeAutoLimits(dir);
       } catch {
-        this.autoCache = { auto5h: 0, autoWeekly: 0 };
+        this.autoCache = {
+          auto5h: 0,
+          autoWeekly: 0,
+          monthly: {
+            input: 0,
+            output: 0,
+            cacheWrite: 0,
+            cacheRead: 0,
+            total: 0,
+            effective: 0,
+            byModel: {},
+          },
+        };
       }
       this.autoCalcMs = now;
     }
@@ -97,11 +109,14 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     };
 
     const costCfg = resolveCostConfig();
-    let cost: { window5h: number | null; weekly: number | null } | undefined;
+    let cost:
+      | { window5h: number | null; weekly: number | null; monthly: number | null }
+      | undefined;
     if (usage && costCfg.showCost) {
       cost = {
         window5h: estimateCost(usage.window5h, costCfg.pricing),
         weekly: estimateCost(usage.weekly, costCfg.pricing),
+        monthly: estimateCost(auto.monthly, costCfg.pricing),
       };
     }
     this.view.webview.postMessage({
@@ -111,6 +126,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
         usage,
         mcp,
         cost,
+        monthly: auto.monthly,
         recentProjects,
         todos,
         plan,

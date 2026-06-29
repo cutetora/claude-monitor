@@ -29,7 +29,7 @@
   let selectedId = prev.selectedId || null;
   // 使用量の表示モード: "full"(詳細) → "compact"(簡易) → "ultra"(超簡易)
   let viewMode = prev.viewMode || (prev.compact ? "compact" : "full");
-  let lastUsage = null, lastLimits = null, lastCost = null, lastResets = null;
+  let lastUsage = null, lastLimits = null, lastCost = null, lastResets = null, lastMonthly = null;
   let allDone = []; // 完了系（running以外）の全配列
   let collapsedGroups = prev.collapsedGroups || {}; // TODOグループの畳み状態(project→true)
   let archiveOpen = prev.archiveOpen || {}; // アーカイブ(完了)の展開状態(projkey→true)
@@ -461,8 +461,9 @@
     return next - now;
   }
 
-  function renderUsage(u, limits, cost, resets) {
+  function renderUsage(u, limits, cost, resets, monthly) {
     lastUsage = u; lastLimits = limits; lastCost = cost; lastResets = resets;
+    if (monthly !== undefined) lastMonthly = monthly;
     if (!u) { usageBody.innerHTML = `<div class="empty-msg">集計中…</div>`; return; }
     limits = limits || {};
     cost = cost || {};
@@ -500,11 +501,23 @@
       bucketBlock("週間 (直近7日)", u.weekly, {
         sub: (function () {
           const w = resetCountdown(resets.resetWeeklyAt, 7 * 24);
-          return w != null ? "リセットまで 約" + fmtDuration(w / 3600000) + "（較正済）" : "";
+          if (w != null) return "リセットまで 約" + fmtDuration(w / 3600000) + "（較正済）";
+          if (u.oldestWeeklyMs) {
+            const left = u.oldestWeeklyMs + 7 * 24 * 3600 * 1000 - Date.now();
+            if (left > 0) return "最古分のリセットまで 約" + fmtDuration(left / 3600000) + "（推定）";
+          }
+          return "";
         })(),
         cost: cost.weekly,
         gauge: gauge(u.weekly.effective, limits.limitWeekly, 7 * 24, rate, limits.autoWeekly),
-      });
+      }) +
+      // 月間は通常(full)表示のときだけ。上限ゲージ無しの参考値
+      (viewMode === "full" && lastMonthly
+        ? bucketBlock("月間 (直近30日・参考)", lastMonthly, {
+            sub: "上限なし。使用量とAPI換算の参考値",
+            cost: cost.monthly,
+          })
+        : "");
     applyBarWidths(usageBody);
   }
 
@@ -799,10 +812,10 @@
   window.addEventListener("message", (event) => {
     const msg = event.data;
     if (msg.type === "data") {
-      const { workflows, usage, mcp, cost, recentProjects, todos, currentProject, plan, limits, resets, error, generatedAt } = msg.payload;
+      const { workflows, usage, mcp, cost, monthly, recentProjects, todos, currentProject, plan, limits, resets, error, generatedAt } = msg.payload;
       const planEl = document.getElementById("plan-badge");
       if (planEl) planEl.textContent = plan && plan.name ? plan.name : "";
-      renderUsage(usage, limits, cost, resets);
+      renderUsage(usage, limits, cost, resets, monthly);
       renderMcp(mcp);
       renderProjects(recentProjects);
       renderTodos(todos, currentProject);

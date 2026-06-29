@@ -9,9 +9,24 @@ import * as path from "path";
  * 重い処理（数万行スキャン）なので呼び出し側でキャッシュすること。
  */
 
+export interface MonthlyBucket {
+  input: number;
+  output: number;
+  cacheWrite: number;
+  cacheRead: number;
+  total: number;
+  effective: number;
+  byModel: Record<string, number>;
+}
+
 export interface AutoLimits {
   auto5h: number;
   autoWeekly: number;
+  monthly: MonthlyBucket; // 直近 days 日の使用量（同じスキャンで算出）
+}
+
+function emptyMonthly(): MonthlyBucket {
+  return { input: 0, output: 0, cacheWrite: 0, cacheRead: 0, total: 0, effective: 0, byModel: {} };
 }
 
 export function computeAutoLimits(claudeDir: string, days = 30): AutoLimits {
@@ -21,11 +36,12 @@ export function computeAutoLimits(claudeDir: string, days = 30): AutoLimits {
 
   // (timestamp, effectiveTokens) を収集（直近 days 日に更新されたファイルのみ）
   const entries: Array<[number, number]> = [];
+  const monthly = emptyMonthly();
   let dirs: fs.Dirent[] = [];
   try {
     dirs = fs.readdirSync(root, { withFileTypes: true });
   } catch {
-    return { auto5h: 0, autoWeekly: 0 };
+    return { auto5h: 0, autoWeekly: 0, monthly };
   }
   for (const d of dirs) {
     if (!d.isDirectory()) continue;
@@ -62,11 +78,23 @@ export function computeAutoLimits(claudeDir: string, days = 30): AutoLimits {
         if (!u || !o.timestamp) continue;
         const t = Date.parse(o.timestamp);
         if (Number.isNaN(t) || t < since) continue;
-        const eff =
-          (u.input_tokens || 0) +
-          (u.output_tokens || 0) +
-          (u.cache_creation_input_tokens || 0);
+        const inp = u.input_tokens || 0;
+        const out = u.output_tokens || 0;
+        const cw = u.cache_creation_input_tokens || 0;
+        const cr = u.cache_read_input_tokens || 0;
+        const eff = inp + out + cw;
         entries.push([t, eff]);
+        // 月間使用量も同じスキャンで積算
+        monthly.input += inp;
+        monthly.output += out;
+        monthly.cacheWrite += cw;
+        monthly.cacheRead += cr;
+        monthly.total += inp + out + cw + cr;
+        monthly.effective += eff;
+        const model = o.message && (o.message as { model?: string }).model;
+        if (eff > 0 && model && model !== "<synthetic>") {
+          monthly.byModel[model] = (monthly.byModel[model] || 0) + inp + out + cw + cr;
+        }
       }
     }
   }
@@ -89,5 +117,5 @@ export function computeAutoLimits(claudeDir: string, days = 30): AutoLimits {
     return max;
   };
 
-  return { auto5h: maxWindow(5), autoWeekly: maxWindow(7 * 24) };
+  return { auto5h: maxWindow(5), autoWeekly: maxWindow(7 * 24), monthly };
 }

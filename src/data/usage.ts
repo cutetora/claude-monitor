@@ -31,6 +31,7 @@ export interface UsageSummary {
   last1h: TokenBucket; // 直近1時間（消費レート算出用）
   ratePerHour: number; // 直近1時間の実効トークン = effective tokens/h
   oldestInWindowMs: number | null; // 5h窓内の最古エントリ（リセット目安に使う）
+  oldestWeeklyMs: number | null; // 7d窓内の最古エントリ（週間リセット目安）
   generatedAt: number;
 }
 
@@ -86,6 +87,7 @@ export function collectUsage(claudeDir: string): UsageSummary {
   const weekly = emptyBucket();
   const last1h = emptyBucket();
   let oldestInWindowMs: number | null = null;
+  let oldestWeeklyMs: number | null = null;
 
   // 直近7日に更新された *.jsonl だけを対象にする
   const files: string[] = [];
@@ -99,6 +101,7 @@ export function collectUsage(claudeDir: string): UsageSummary {
       last1h,
       ratePerHour: 0,
       oldestInWindowMs,
+      oldestWeeklyMs,
       generatedAt: now,
     };
   }
@@ -148,6 +151,7 @@ export function collectUsage(claudeDir: string): UsageSummary {
       const model = obj.message?.model || "unknown";
 
       addLine(weekly, model, u);
+      if (oldestWeeklyMs === null || t < oldestWeeklyMs) oldestWeeklyMs = t;
       if (t >= win5h) {
         addLine(window5h, model, u);
         if (oldestInWindowMs === null || t < oldestInWindowMs) {
@@ -164,6 +168,7 @@ export function collectUsage(claudeDir: string): UsageSummary {
     last1h,
     ratePerHour: last1h.effective,
     oldestInWindowMs,
+    oldestWeeklyMs,
     generatedAt: now,
   };
 }
