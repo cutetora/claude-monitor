@@ -212,6 +212,20 @@ h2.sec {
 .mini-btn:hover {
   background: var(--vscode-button-secondaryHoverBackground, rgba(128, 128, 128, 0.35));
 }
+.mini-btn.active {
+  background: var(--vscode-button-background, #0e639c);
+  color: var(--vscode-button-foreground, #fff);
+}
+
+/* 使用量 簡易表示: 内訳とモデル別を畳む */
+#usage.compact .usage-break,
+#usage.compact .usage-models {
+  display: none;
+}
+#usage.compact .usage-card {
+  padding: 6px 8px;
+  margin-bottom: 6px;
+}
 
 /* 完了: 名前付きの小さめ四角タイルを横並び（flex-wrap） */
 .tiles {
@@ -414,6 +428,48 @@ h2.sec {
 .proj.danger {
   color: var(--vscode-errorForeground, #f14c4c);
   font-weight: 600;
+}
+
+/* --- MCP --- */
+.mcp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mcp-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  font-size: 11px;
+}
+.mcp-item:hover {
+  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.12));
+}
+.mcp-dot {
+  font-size: 9px;
+  line-height: 1;
+}
+.mcp-dot.ok {
+  color: var(--vscode-charts-green, #3fb950);
+}
+.mcp-dot.auth {
+  color: var(--vscode-charts-yellow, #d7a942);
+}
+.mcp-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcp-tp {
+  font-size: 9px;
+  opacity: 0.5;
+}
+.mcp-tag {
+  font-size: 9px;
+  color: var(--vscode-charts-yellow, #d7a942);
 }
 
 footer {

@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { collectWorkflows, WorkflowInfo } from "../data/workflows";
 import { collectUsage, UsageSummary } from "../data/usage";
+import { collectMcp, McpSummary } from "../data/mcp";
 import { resolveClaudeDir, resolveLimits } from "../data/paths";
 
 export class MonitorViewProvider implements vscode.WebviewViewProvider {
@@ -31,10 +32,12 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     const dir = resolveClaudeDir();
     let workflows: WorkflowInfo[] = [];
     let usage: UsageSummary | undefined;
+    let mcp: McpSummary | undefined;
     let error: string | undefined;
     try {
       workflows = collectWorkflows(dir);
       usage = collectUsage(dir);
+      mcp = collectMcp(dir);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     }
@@ -43,6 +46,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
       payload: {
         workflows,
         usage,
+        mcp,
         limits: resolveLimits(),
         error,
         generatedAt: Date.now(),
@@ -128,7 +132,10 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     <button id="refresh" title="更新">⟳</button>
   </header>
   <section id="usage">
-    <h2>使用量 <button id="calibrate" class="mini-btn" title="/usage の%を入力して推定上限を較正">較正</button></h2>
+    <h2>使用量
+      <button id="compact-toggle" class="mini-btn" title="内訳の表示/簡易切替">簡易</button>
+      <button id="calibrate" class="mini-btn" title="/usage の%を入力して推定上限を較正">較正</button>
+    </h2>
     <div id="usage-body"></div>
   </section>
   <section id="workflows">
@@ -148,6 +155,10 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     </div>
 
     <div id="wf-detail" class="detail" style="display:none"></div>
+  </section>
+  <section id="mcp">
+    <h2>MCP <span id="mcp-count" class="count-badge">0</span></h2>
+    <div id="mcp-list" class="mcp-list"></div>
   </section>
   <footer id="status"></footer>
   <script nonce="${nonce}" src="${scriptUri}"></script>

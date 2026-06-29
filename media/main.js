@@ -10,6 +10,10 @@
   const oldList = document.getElementById("wf-old");
   const detail = document.getElementById("wf-detail");
   const usageBody = document.getElementById("usage-body");
+  const usageSection = document.getElementById("usage");
+  const compactToggle = document.getElementById("compact-toggle");
+  const mcpList = document.getElementById("mcp-list");
+  const mcpCount = document.getElementById("mcp-count");
   const statusEl = document.getElementById("status");
 
   const RECENT_N = 8; // 直近これ件数は常時タイル表示、残りは「古い履歴」へ畳む
@@ -17,6 +21,7 @@
   const prev = vscode.getState() || {};
   let oldOpen = !!prev.oldOpen;
   let selectedId = prev.selectedId || null;
+  let compact = !!prev.compact; // 使用量の簡易表示
   let allDone = []; // 完了系（running以外）の全配列
 
   document.getElementById("refresh").addEventListener("click", () => {
@@ -30,6 +35,18 @@
     });
   }
 
+  if (compactToggle) {
+    compactToggle.addEventListener("click", () => {
+      compact = !compact;
+      saveState();
+      applyCompact();
+    });
+  }
+  function applyCompact() {
+    usageSection.classList.toggle("compact", compact);
+    if (compactToggle) compactToggle.classList.toggle("active", compact);
+  }
+
   oldToggle.addEventListener("click", () => {
     oldOpen = !oldOpen;
     saveState();
@@ -37,7 +54,7 @@
   });
 
   function saveState() {
-    vscode.setState({ oldOpen, selectedId });
+    vscode.setState({ oldOpen, selectedId, compact });
   }
   function applyOldOpen() {
     oldList.style.display = oldOpen ? "flex" : "none";
@@ -293,6 +310,27 @@
       });
   }
 
+  // ---- MCP ----
+  function renderMcp(mcp) {
+    mcpList.innerHTML = "";
+    if (!mcp || !mcp.servers || mcp.servers.length === 0) {
+      mcpCount.textContent = "0";
+      mcpList.innerHTML = `<div class="empty-msg">MCPサーバー設定なし</div>`;
+      return;
+    }
+    mcpCount.textContent = mcp.servers.length;
+    for (const s of mcp.servers) {
+      const row = document.createElement("div");
+      row.className = "mcp-item" + (s.needsAuth ? " needs-auth" : "");
+      row.title = s.transport + " · " + s.target;
+      row.innerHTML =
+        `<span class="mcp-dot ${s.needsAuth ? "auth" : "ok"}">${s.needsAuth ? "○" : "●"}</span>` +
+        `<span class="mcp-name">${esc(s.name)}</span>` +
+        (s.needsAuth ? `<span class="mcp-tag">要認証</span>` : `<span class="mcp-tp">${esc(s.transport)}</span>`);
+      mcpList.appendChild(row);
+    }
+  }
+
   function render(workflows) {
     const running = workflows.filter((w) => w.status === "running");
     const done = workflows.filter((w) => w.status !== "running");
@@ -304,8 +342,9 @@
   window.addEventListener("message", (event) => {
     const msg = event.data;
     if (msg.type === "data") {
-      const { workflows, usage, limits, error, generatedAt } = msg.payload;
+      const { workflows, usage, mcp, limits, error, generatedAt } = msg.payload;
       renderUsage(usage, limits);
+      renderMcp(mcp);
       render(workflows || []);
       const t = new Date(generatedAt).toLocaleTimeString();
       const running = (workflows || []).filter((w) => w.status === "running").length;
@@ -316,5 +355,6 @@
   });
 
   applyOldOpen();
+  applyCompact();
   vscode.postMessage({ type: "refresh" });
 })();
