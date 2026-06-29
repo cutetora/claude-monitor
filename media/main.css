@@ -597,6 +597,193 @@ h2.sec {
   white-space: nowrap;
 }
 
+/* --- プランバッジ --- */
+.plan-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 8px;
+  background: var(--vscode-badge-background, rgba(128, 128, 128, 0.3));
+  color: var(--vscode-badge-foreground, inherit);
+  letter-spacing: 0;
+  text-transform: none;
+  vertical-align: middle;
+}
+.plan-badge:empty {
+  display: none;
+}
+
+/* --- TODO --- */
+.todo-add {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+#todo-input {
+  flex: 1 1 auto;
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.3));
+  border-radius: 4px;
+  padding: 3px 6px;
+  font-size: 11px;
+}
+#todo-input:focus {
+  outline: 1px solid var(--vscode-focusBorder, #519aba);
+}
+
+.todo-group {
+  margin-bottom: 6px;
+}
+.todo-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  background: transparent;
+  color: var(--vscode-foreground);
+  border: none;
+  cursor: pointer;
+  padding: 3px 2px;
+  font-size: 11px;
+  text-align: left;
+}
+.todo-group-head:hover {
+  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.1));
+  border-radius: 4px;
+}
+.todo-group-head .caret {
+  opacity: 0.7;
+  width: 10px;
+}
+.todo-group-head .tg-name {
+  flex: 1 1 auto;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.todo-group-head .tg-count {
+  font-size: 10px;
+  opacity: 0.6;
+}
+.todo-group-body {
+  padding-left: 6px;
+}
+
+.todo-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 2px;
+  font-size: 11px;
+}
+.todo-item:hover {
+  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.08));
+  border-radius: 4px;
+}
+.todo-check,
+.todo-caret {
+  background: transparent;
+  border: none;
+  color: var(--vscode-foreground);
+  cursor: pointer;
+  padding: 0 1px;
+  font-size: 12px;
+  line-height: 1;
+}
+.todo-caret {
+  opacity: 0.6;
+}
+.todo-title {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.todo-item.done .todo-title {
+  text-decoration: line-through;
+  opacity: 0.5;
+}
+.todo-pri {
+  font-size: 9px;
+  padding: 0 5px;
+  border-radius: 7px;
+  cursor: pointer;
+  background: var(--vscode-badge-background, rgba(128, 128, 128, 0.25));
+}
+.todo-pri.pri-high {
+  background: var(--vscode-errorForeground, #f14c4c);
+  color: #fff;
+}
+.todo-pri.pri-med {
+  background: var(--vscode-charts-orange, #d18616);
+  color: #fff;
+}
+.todo-pri.pri-low {
+  background: var(--vscode-charts-blue, #519aba);
+  color: #fff;
+}
+.todo-pri.pri-none {
+  opacity: 0.5;
+}
+.todo-due {
+  font-size: 9px;
+  opacity: 0.7;
+  white-space: nowrap;
+}
+
+.todo-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px 8px 20px;
+}
+.todo-detail .td-title,
+.todo-detail .td-note {
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.3));
+  border-radius: 4px;
+  padding: 3px 6px;
+  font-size: 11px;
+  font-family: inherit;
+  resize: vertical;
+}
+.todo-detail .td-row {
+  display: flex;
+  gap: 10px;
+  font-size: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.todo-detail select,
+.todo-detail input[type="date"] {
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.3));
+  border-radius: 4px;
+  font-size: 10px;
+}
+.td-actions {
+  display: flex;
+  gap: 6px;
+}
+.td-actions button {
+  background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.2));
+  color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
+  border: none;
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 10px;
+  cursor: pointer;
+}
+.td-actions .td-del {
+  margin-left: auto;
+  color: var(--vscode-errorForeground, #f14c4c);
+}
+
 footer {
   padding: 6px 10px;
   font-size: 10px;

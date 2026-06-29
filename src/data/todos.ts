@@ -1,0 +1,126 @@
+import * as fs from "fs";
+import * as path from "path";
+
+/**
+ * 手入力式の TODO（完全ローカル・ネット送信ゼロ）。
+ * 保存先: <claudeDir>/claude-monitor-todos.json
+ * プロジェクト(cwdパス)ごとにグルーピングして表示する。
+ */
+
+export type Priority = "high" | "med" | "low" | "none";
+
+export interface Todo {
+  id: string;
+  project: string; // cwd パス（所属プロジェクト）
+  title: string;
+  detail: string; // 展開で見える詳細メモ
+  done: boolean;
+  priority: Priority;
+  due: string | null; // ISO日付(YYYY-MM-DD) or null
+  order: number; // プロジェクト内の並び順
+  createdMs: number;
+}
+
+interface TodoFile {
+  version: number;
+  todos: Todo[];
+}
+
+function filePath(claudeDir: string): string {
+  return path.join(claudeDir, "claude-monitor-todos.json");
+}
+
+export function loadTodos(claudeDir: string): Todo[] {
+  try {
+    const raw = JSON.parse(fs.readFileSync(filePath(claudeDir), "utf8")) as TodoFile;
+    if (Array.isArray(raw.todos)) return raw.todos.map(normalize);
+  } catch {
+    /* 無ければ空 */
+  }
+  return [];
+}
+
+function normalize(t: Partial<Todo>): Todo {
+  return {
+    id: String(t.id || ""),
+    project: String(t.project || ""),
+    title: String(t.title || ""),
+    detail: String(t.detail || ""),
+    done: !!t.done,
+    priority: (["high", "med", "low", "none"] as Priority[]).includes(
+      t.priority as Priority
+    )
+      ? (t.priority as Priority)
+      : "none",
+    due: t.due ? String(t.due) : null,
+    order: typeof t.order === "number" ? t.order : 0,
+    createdMs: typeof t.createdMs === "number" ? t.createdMs : 0,
+  };
+}
+
+export function saveTodos(claudeDir: string, todos: Todo[]): void {
+  const data: TodoFile = { version: 1, todos };
+  fs.writeFileSync(filePath(claudeDir), JSON.stringify(data, null, 2), "utf8");
+}
+
+// ---- ミューテーション（呼び出し側で load → 変更 → save） ----
+
+export function addTodo(
+  todos: Todo[],
+  project: string,
+  title: string,
+  nowMs: number,
+  id: string
+): Todo[] {
+  const orders = todos.filter((t) => t.project === project).map((t) => t.order);
+  const nextOrder = orders.length ? Math.max(...orders) + 1 : 0;
+  todos.push({
+    id,
+    project,
+    title: title.trim(),
+    detail: "",
+    done: false,
+    priority: "none",
+    due: null,
+    order: nextOrder,
+    createdMs: nowMs,
+  });
+  return todos;
+}
+
+export function patchTodo(
+  todos: Todo[],
+  id: string,
+  patch: Partial<Todo>
+): Todo[] {
+  const t = todos.find((x) => x.id === id);
+  if (!t) return todos;
+  if (typeof patch.title === "string") t.title = patch.title;
+  if (typeof patch.detail === "string") t.detail = patch.detail;
+  if (typeof patch.done === "boolean") t.done = patch.done;
+  if (patch.priority) t.priority = normalize({ priority: patch.priority }).priority;
+  if (patch.due !== undefined) t.due = patch.due ? String(patch.due) : null;
+  return todos;
+}
+
+export function deleteTodo(todos: Todo[], id: string): Todo[] {
+  return todos.filter((t) => t.id !== id);
+}
+
+/** 同一プロジェクト内で上下に並べ替え（dir = -1 上 / +1 下）。 */
+export function moveTodo(todos: Todo[], id: string, dir: number): Todo[] {
+  const t = todos.find((x) => x.id === id);
+  if (!t) return todos;
+  const group = todos
+    .filter((x) => x.project === t.project)
+    .sort((a, b) => a.order - b.order);
+  const idx = group.findIndex((x) => x.id === id);
+  const swapIdx = idx + (dir < 0 ? -1 : 1);
+  if (swapIdx < 0 || swapIdx >= group.length) return todos;
+  const a = group[idx];
+  const b = group[swapIdx];
+  const tmp = a.order;
+  a.order = b.order;
+  b.order = tmp;
+  return todos;
+}

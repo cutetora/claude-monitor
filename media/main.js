@@ -16,6 +16,10 @@
   const mcpList = document.getElementById("mcp-list");
   const mcpCount = document.getElementById("mcp-count");
   const projList = document.getElementById("proj-list");
+  const todoGroups = document.getElementById("todo-groups");
+  const todoCount = document.getElementById("todo-count");
+  const todoInput = document.getElementById("todo-input");
+  const todoAddBtn = document.getElementById("todo-add-btn");
   const statusEl = document.getElementById("status");
 
   const RECENT_N = 8; // 直近これ件数は常時タイル表示、残りは「古い履歴」へ畳む
@@ -27,6 +31,10 @@
   let viewMode = prev.viewMode || (prev.compact ? "compact" : "full");
   let lastUsage = null, lastLimits = null, lastCost = null;
   let allDone = []; // 完了系（running以外）の全配列
+  let collapsedGroups = prev.collapsedGroups || {}; // TODOグループの畳み状態(project→true)
+  let expandedTodos = prev.expandedTodos || {}; // TODO詳細の展開状態(id→true)
+  let todoEditing = false; // TODO入力にフォーカス中は再描画を抑止
+  let lastTodos = [], lastCurrentProject = "";
 
   document.getElementById("refresh").addEventListener("click", () => {
     vscode.postMessage({ type: "refresh" });
@@ -49,6 +57,24 @@
   if (modeCompactBtn) modeCompactBtn.addEventListener("click", () => setMode("compact"));
   if (modeUltraBtn) modeUltraBtn.addEventListener("click", () => setMode("ultra"));
 
+  // TODO 追加（上部入力＝現プロジェクト）
+  function submitTopAdd() {
+    const v = (todoInput.value || "").trim();
+    if (!v) return;
+    vscode.postMessage({ type: "todoAdd", title: v, project: lastCurrentProject || "" });
+    todoInput.value = "";
+  }
+  if (todoAddBtn) todoAddBtn.addEventListener("click", submitTopAdd);
+  if (todoInput)
+    todoInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") submitTopAdd();
+    });
+  // TODO入力欄にフォーカス中は背景再描画を抑止（編集中の取りこぼし防止）
+  document.getElementById("todos").addEventListener("focusin", () => { todoEditing = true; });
+  document.getElementById("todos").addEventListener("focusout", () => {
+    setTimeout(() => { todoEditing = false; }, 50);
+  });
+
   function applyViewMode() {
     usageSection.classList.toggle("compact", viewMode === "compact");
     usageSection.classList.toggle("ultra", viewMode === "ultra");
@@ -63,7 +89,7 @@
   });
 
   function saveState() {
-    vscode.setState({ oldOpen, selectedId, viewMode });
+    vscode.setState({ oldOpen, selectedId, viewMode, collapsedGroups, expandedTodos });
   }
   function applyOldOpen() {
     oldList.style.display = oldOpen ? "flex" : "none";
@@ -420,6 +446,132 @@
     }
   }
 
+  // ---- TODO ----
+  function baseName(p) {
+    if (!p) return "(プロジェクト未設定)";
+    const s = String(p).replace(/[\\/]+$/, "");
+    const i = Math.max(s.lastIndexOf("/"), s.lastIndexOf("\\"));
+    return i >= 0 ? s.slice(i + 1) : s;
+  }
+  const PRI_ORDER = ["none", "low", "med", "high"];
+  const PRI_LABEL = { none: "—", low: "低", med: "中", high: "高" };
+
+  function todoRow(t) {
+    const expanded = !!expandedTodos[t.id];
+    const item = document.createElement("div");
+    item.className = "todo-item" + (t.done ? " done" : "");
+    item.innerHTML =
+      `<button class="todo-check" title="完了切替">${t.done ? "☑" : "☐"}</button>` +
+      `<button class="todo-caret" title="詳細">${expanded ? "▾" : "▸"}</button>` +
+      `<span class="todo-title">${esc(t.title)}</span>` +
+      `<span class="todo-pri pri-${t.priority}" title="優先度">${PRI_LABEL[t.priority]}</span>` +
+      (t.due ? `<span class="todo-due">${esc(t.due)}</span>` : "");
+    item.querySelector(".todo-check").addEventListener("click", () =>
+      vscode.postMessage({ type: "todoSet", id: t.id, patch: { done: !t.done } })
+    );
+    item.querySelector(".todo-caret").addEventListener("click", () => {
+      expandedTodos[t.id] = !expanded;
+      saveState();
+      renderTodos(lastTodos, lastCurrentProject);
+    });
+    item.querySelector(".todo-pri").addEventListener("click", () => {
+      const next = PRI_ORDER[(PRI_ORDER.indexOf(t.priority) + 1) % PRI_ORDER.length];
+      vscode.postMessage({ type: "todoSet", id: t.id, patch: { priority: next } });
+    });
+    item.querySelector(".todo-title").addEventListener("click", () => {
+      expandedTodos[t.id] = !expanded;
+      saveState();
+      renderTodos(lastTodos, lastCurrentProject);
+    });
+
+    const wrap = document.createElement("div");
+    wrap.appendChild(item);
+    if (expanded) wrap.appendChild(todoDetail(t));
+    return wrap;
+  }
+
+  function todoDetail(t) {
+    const d = document.createElement("div");
+    d.className = "todo-detail";
+    d.innerHTML =
+      `<input class="td-title" type="text" value="${esc(t.title)}" placeholder="タイトル" />` +
+      `<textarea class="td-note" rows="2" placeholder="詳細メモ">${esc(t.detail)}</textarea>` +
+      `<div class="td-row">` +
+      `<label>優先 <select class="td-pri">` +
+      PRI_ORDER.map((p) => `<option value="${p}"${p === t.priority ? " selected" : ""}>${PRI_LABEL[p]}</option>`).join("") +
+      `</select></label>` +
+      `<label>期日 <input class="td-due" type="date" value="${t.due ? esc(t.due) : ""}" /></label>` +
+      `</div>` +
+      `<div class="td-actions">` +
+      `<button class="td-up" title="上へ">↑</button>` +
+      `<button class="td-down" title="下へ">↓</button>` +
+      `<button class="td-del" title="削除">削除</button>` +
+      `</div>`;
+    const send = (patch) => vscode.postMessage({ type: "todoSet", id: t.id, patch });
+    d.querySelector(".td-title").addEventListener("change", (e) => send({ title: e.target.value }));
+    d.querySelector(".td-note").addEventListener("change", (e) => send({ detail: e.target.value }));
+    d.querySelector(".td-pri").addEventListener("change", (e) => send({ priority: e.target.value }));
+    d.querySelector(".td-due").addEventListener("change", (e) => send({ due: e.target.value || null }));
+    d.querySelector(".td-up").addEventListener("click", () => vscode.postMessage({ type: "todoMove", id: t.id, dir: -1 }));
+    d.querySelector(".td-down").addEventListener("click", () => vscode.postMessage({ type: "todoMove", id: t.id, dir: 1 }));
+    d.querySelector(".td-del").addEventListener("click", () => vscode.postMessage({ type: "todoDelete", id: t.id }));
+    return d;
+  }
+
+  function renderTodos(todos, currentProject) {
+    lastTodos = todos || [];
+    lastCurrentProject = currentProject || "";
+    if (todoEditing) return; // 編集中はDOMを保持
+    todoCount.textContent = lastTodos.length;
+    todoGroups.innerHTML = "";
+
+    // プロジェクトごとにグルーピング
+    const byProj = {};
+    for (const t of lastTodos) (byProj[t.project] = byProj[t.project] || []).push(t);
+    // 現プロジェクトは空でも表示（追加先として）
+    if (currentProject && !byProj[currentProject]) byProj[currentProject] = [];
+
+    const projects = Object.keys(byProj).sort((a, b) => {
+      if (a === currentProject) return -1;
+      if (b === currentProject) return 1;
+      return baseName(a).localeCompare(baseName(b));
+    });
+
+    if (projects.length === 0) {
+      todoGroups.innerHTML = `<div class="empty-msg">TODOなし。上の入力から追加。</div>`;
+      return;
+    }
+
+    for (const proj of projects) {
+      const items = byProj[proj].sort((a, b) => a.order - b.order);
+      const open = !collapsedGroups[proj];
+      const remain = items.filter((t) => !t.done).length;
+
+      const group = document.createElement("div");
+      group.className = "todo-group";
+      const head = document.createElement("button");
+      head.className = "todo-group-head";
+      head.innerHTML =
+        `<span class="caret">${open ? "▾" : "▸"}</span>` +
+        `<span class="tg-name" title="${esc(proj)}">${esc(baseName(proj))}${proj === currentProject ? " ●" : ""}</span>` +
+        `<span class="tg-count">${remain}/${items.length}</span>`;
+      head.addEventListener("click", () => {
+        collapsedGroups[proj] = open; // open中ならtrue(畳む)
+        saveState();
+        renderTodos(lastTodos, lastCurrentProject);
+      });
+      group.appendChild(head);
+
+      if (open) {
+        const body = document.createElement("div");
+        body.className = "todo-group-body";
+        for (const t of items) body.appendChild(todoRow(t));
+        group.appendChild(body);
+      }
+      todoGroups.appendChild(group);
+    }
+  }
+
   function render(workflows) {
     const running = workflows.filter((w) => w.status === "running");
     const done = workflows.filter((w) => w.status !== "running");
@@ -431,10 +583,13 @@
   window.addEventListener("message", (event) => {
     const msg = event.data;
     if (msg.type === "data") {
-      const { workflows, usage, mcp, cost, recentProjects, limits, error, generatedAt } = msg.payload;
+      const { workflows, usage, mcp, cost, recentProjects, todos, currentProject, plan, limits, error, generatedAt } = msg.payload;
+      const planEl = document.getElementById("plan-badge");
+      if (planEl) planEl.textContent = plan && plan.name ? plan.name : "";
       renderUsage(usage, limits, cost);
       renderMcp(mcp);
       renderProjects(recentProjects);
+      renderTodos(todos, currentProject);
       render(workflows || []);
       const t = new Date(generatedAt).toLocaleTimeString();
       const running = (workflows || []).filter((w) => w.status === "running").length;

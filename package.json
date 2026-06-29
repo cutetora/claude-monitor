@@ -72,8 +72,8 @@
         },
         "claudeMonitor.limitWeeklyTokens": {
           "type": "number",
-          "default": 300000000,
-          "description": "週間の推定上限（実効トークン・要較正・0でゲージ非表示）"
+          "default": 1000000000,
+          "description": "週間の推定上限（実効トークン。週は5h窓より遥かに長いので上限も大きい。要較正・0でゲージ非表示）"
         },
         "claudeMonitor.showCost": {
           "type": "boolean",

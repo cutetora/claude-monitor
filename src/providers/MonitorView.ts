@@ -4,6 +4,16 @@ import { collectUsage, UsageSummary } from "../data/usage";
 import { collectMcp, McpSummary } from "../data/mcp";
 import { estimateCost } from "../data/cost";
 import { collectRecentProjects, RecentProject } from "../data/projects";
+import { collectPlan, PlanInfo } from "../data/plan";
+import {
+  loadTodos,
+  saveTodos,
+  addTodo,
+  patchTodo,
+  deleteTodo,
+  moveTodo,
+  Todo,
+} from "../data/todos";
 import { resolveClaudeDir, resolveLimits, resolveCostConfig } from "../data/paths";
 
 export class MonitorViewProvider implements vscode.WebviewViewProvider {
@@ -28,6 +38,8 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
         vscode.commands.executeCommand("vscode.openFolder", uri, {
           forceNewWindow: true,
         });
+      } else if (msg?.type && String(msg.type).startsWith("todo")) {
+        this.handleTodo(msg);
       }
     });
 
@@ -42,12 +54,16 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     let usage: UsageSummary | undefined;
     let mcp: McpSummary | undefined;
     let recentProjects: RecentProject[] = [];
+    let todos: Todo[] = [];
+    let plan: PlanInfo | null = null;
     let error: string | undefined;
     try {
       workflows = collectWorkflows(dir);
       usage = collectUsage(dir);
       mcp = collectMcp(dir);
       recentProjects = collectRecentProjects(dir);
+      todos = loadTodos(dir);
+      plan = collectPlan();
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     }
@@ -67,6 +83,9 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
         mcp,
         cost,
         recentProjects,
+        todos,
+        plan,
+        currentProject: currentProjectPath(),
         limits: resolveLimits(),
         error,
         generatedAt: Date.now(),
@@ -149,6 +168,53 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     }
   }
 
+  /** TODO のミューテーション（add/set/delete/move）を適用してファイル保存＋再描画。 */
+  private handleTodo(msg: {
+    type: string;
+    id?: string;
+    project?: string;
+    title?: string;
+    patch?: Partial<Todo>;
+    dir?: number;
+  }) {
+    const dir = resolveClaudeDir();
+    let todos: Todo[];
+    try {
+      todos = loadTodos(dir);
+    } catch {
+      todos = [];
+    }
+    switch (msg.type) {
+      case "todoAdd": {
+        const project = msg.project || currentProjectPath() || "(no project)";
+        if (msg.title && msg.title.trim()) {
+          todos = addTodo(todos, project, msg.title, Date.now(), genId());
+        }
+        break;
+      }
+      case "todoSet":
+        if (msg.id && msg.patch) todos = patchTodo(todos, msg.id, msg.patch);
+        break;
+      case "todoDelete":
+        if (msg.id) todos = deleteTodo(todos, msg.id);
+        break;
+      case "todoMove":
+        if (msg.id) todos = moveTodo(todos, msg.id, msg.dir ?? 1);
+        break;
+      default:
+        return;
+    }
+    try {
+      saveTodos(dir, todos);
+    } catch (e) {
+      vscode.window.showErrorMessage(
+        "Claude Monitor: TODO保存に失敗 — " +
+          (e instanceof Error ? e.message : String(e))
+      );
+    }
+    this.refresh();
+  }
+
   private getHtml(webview: vscode.Webview): string {
     const nonce = makeNonce();
     const scriptUri = webview.asWebviewUri(
@@ -179,7 +245,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     <button id="refresh" title="更新">⟳</button>
   </header>
   <section id="usage">
-    <h2>使用量
+    <h2>使用量 <span id="plan-badge" class="plan-badge"></span>
       <button id="mode-compact" class="mini-btn" title="内訳を畳む簡易表示">簡易</button>
       <button id="mode-ultra" class="mini-btn" title="MAX/使用率/現ペースだけの超簡易">超簡易</button>
       <button id="calibrate" class="mini-btn" title="/usage の%を入力して推定上限を較正">較正</button>
@@ -212,11 +278,31 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     <h2>最近のプロジェクト</h2>
     <div id="proj-list" class="proj-list"></div>
   </section>
+  <section id="todos">
+    <h2>TODO <span id="todo-count" class="count-badge">0</span></h2>
+    <div class="todo-add">
+      <input id="todo-input" type="text" placeholder="TODOを追加（現プロジェクト）" />
+      <button id="todo-add-btn" class="mini-btn">追加</button>
+    </div>
+    <div id="todo-groups"></div>
+  </section>
   <footer id="status"></footer>
   <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`;
   }
+}
+
+/** 現在のワークスペースのパス（TODO の所属プロジェクト既定）。 */
+function currentProjectPath(): string {
+  const f = vscode.workspace.workspaceFolders;
+  return f && f.length ? f[0].uri.fsPath : "";
+}
+
+function genId(): string {
+  return (
+    Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
+  );
 }
 
 function fmtTok(n: number): string {
