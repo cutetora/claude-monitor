@@ -681,12 +681,23 @@ h2.sec {
 
 /* --- バックグラウンドタスク --- */
 .bg-item {
+  padding: 3px 4px;
+  font-size: 11px;
+  border-radius: 4px;
+}
+.bg-head {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 4px;
-  font-size: 11px;
-  border-radius: 4px;
+}
+.bg-preview {
+  margin-left: 14px;
+  font-size: 10px;
+  opacity: 0.7;
+  font-family: var(--vscode-editor-font-family, monospace);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .bg-item:hover {
   background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.1));

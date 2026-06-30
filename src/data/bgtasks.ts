@@ -19,6 +19,31 @@ export interface BgTask {
   project: string; // projスラッグ
   mtimeMs: number; // 最終出力時刻
   size: number;
+  preview: string; // 出力末尾の1行（今やってる内容が分かる）
+}
+
+/** 出力ファイル末尾の最後の非空行を読む（大きい場合も末尾チャンクのみ）。 */
+function tailLine(file: string, size: number): string {
+  let fd: number | null = null;
+  try {
+    fd = fs.openSync(file, "r");
+    const len = Math.min(2048, size);
+    if (len <= 0) return "";
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, Math.max(0, size - len));
+    const lines = buf
+      .toString("utf8")
+      // ANSI エスケープ(色など)を除去
+      .replace(/\x1b\[[0-9;]*[A-Za-z]/g, "")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0);
+    return lines.length ? lines[lines.length - 1].slice(0, 100) : "";
+  } catch {
+    return "";
+  } finally {
+    if (fd !== null) fs.closeSync(fd);
+  }
 }
 
 export function collectBgTasks(activeWindowMs = 180000): BgTask[] {
@@ -61,6 +86,7 @@ export function collectBgTasks(activeWindowMs = 180000): BgTask[] {
               project: p.name,
               mtimeMs: st.mtimeMs,
               size: st.size,
+              preview: tailLine(full, st.size),
             });
           }
         } catch {

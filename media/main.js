@@ -605,12 +605,15 @@
       const state = age < 15000 ? "live" : age < 60000 ? "recent" : "stall";
       const row = document.createElement("div");
       row.className = "bg-item";
-      row.title = t.id + " / " + t.project;
+      row.title = t.id + " / " + t.project + (t.preview ? "\n" + t.preview : "");
       row.innerHTML =
+        `<div class="bg-head">` +
         `<span class="bg-dot ${state}"></span>` +
-        `<span class="bg-id">${esc(t.id.slice(0, 10))}</span>` +
-        `<span class="bg-age ${state}">最終出力 ${esc(fmtAge(age))}</span>` +
-        `<span class="bg-size">${fmtTokens(t.size)}B</span>`;
+        `<span class="bg-id">${esc(t.id.slice(0, 8))}</span>` +
+        `<span class="bg-age ${state}">${esc(fmtAge(age))}</span>` +
+        `<span class="bg-size">${fmtTokens(t.size)}B</span>` +
+        `</div>` +
+        (t.preview ? `<div class="bg-preview">${esc(t.preview)}</div>` : "");
       bgList.appendChild(row);
     }
   }
