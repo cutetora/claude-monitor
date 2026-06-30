@@ -6,6 +6,7 @@ import { estimateCost } from "../data/cost";
 import { collectRecentProjects, RecentProject } from "../data/projects";
 import { collectPlan, PlanInfo } from "../data/plan";
 import { computeAutoLimits, AutoLimits } from "../data/autolimit";
+import { collectBgTasks, BgTask } from "../data/bgtasks";
 import { fetchUsdJpy } from "../data/fxrate";
 import {
   loadTodos,
@@ -115,6 +116,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     let recentProjects: RecentProject[] = [];
     let todos: Todo[] = [];
     let plan: PlanInfo | null = null;
+    let bgTasks: BgTask[] = [];
     let error: string | undefined;
     try {
       workflows = collectWorkflows(dir);
@@ -123,6 +125,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
       recentProjects = collectRecentProjects(dir);
       todos = loadTodos(dir);
       plan = collectPlan();
+      bgTasks = collectBgTasks();
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     }
@@ -168,6 +171,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
         recentProjects,
         todos,
         plan,
+        bgTasks,
         currentProject: currentProjectPath(),
         limits,
         resets: resolveResets(),
@@ -399,6 +403,12 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
       </div>
 
       <div id="wf-detail" class="detail hidden"></div>
+    </div>
+  </section>
+  <section id="bgtasks" class="sec-collapsible">
+    <h2 class="sec-toggle" data-sec="bgtasks"><span class="drag-handle" draggable="true" title="ドラッグで並べ替え">⠿</span> <span class="sec-caret">▾</span> バックグラウンド <span id="bg-count" class="count-badge">0</span></h2>
+    <div class="sec-body">
+      <div id="bg-list"></div>
     </div>
   </section>
   <section id="mcp" class="sec-collapsible">

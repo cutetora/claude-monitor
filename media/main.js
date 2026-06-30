@@ -15,6 +15,8 @@
   const modeUltraBtn = document.getElementById("mode-ultra");
   const mcpList = document.getElementById("mcp-list");
   const mcpCount = document.getElementById("mcp-count");
+  const bgList = document.getElementById("bg-list");
+  const bgCount = document.getElementById("bg-count");
   const projList = document.getElementById("proj-list");
   const todoGroups = document.getElementById("todo-groups");
   const todoCount = document.getElementById("todo-count");
@@ -578,6 +580,43 @@
     applyBarWidths(usageBody);
   }
 
+  // ---- バックグラウンドタスク（生存=最終出力の新しさ） ----
+  let lastBgTasks = [];
+  function fmtAge(ms) {
+    const s = Math.floor(ms / 1000);
+    if (s < 60) return s + "秒前";
+    const m = Math.floor(s / 60);
+    if (m < 60) return m + "分" + (s % 60) + "秒前";
+    return Math.floor(m / 60) + "時間前";
+  }
+  function renderBg(tasks) {
+    if (tasks) lastBgTasks = tasks;
+    const list = lastBgTasks || [];
+    bgCount.textContent = list.length;
+    bgList.innerHTML = "";
+    if (list.length === 0) {
+      bgList.innerHTML = `<div class="empty-msg">稼働中のバックグラウンド処理なし</div>`;
+      return;
+    }
+    const now = Date.now();
+    for (const t of list) {
+      const age = now - t.mtimeMs;
+      // 15秒以内=動作中(緑) / 60秒以内=最近(黄) / それ以上=停滞?(赤)
+      const state = age < 15000 ? "live" : age < 60000 ? "recent" : "stall";
+      const row = document.createElement("div");
+      row.className = "bg-item";
+      row.title = t.id + " / " + t.project;
+      row.innerHTML =
+        `<span class="bg-dot ${state}"></span>` +
+        `<span class="bg-id">${esc(t.id.slice(0, 10))}</span>` +
+        `<span class="bg-age ${state}">最終出力 ${esc(fmtAge(age))}</span>` +
+        `<span class="bg-size">${fmtTokens(t.size)}B</span>`;
+      bgList.appendChild(row);
+    }
+  }
+  // 出力が来なくても経過時間を刻む（停滞が一目で分かる）
+  setInterval(() => { if (lastBgTasks.length) renderBg(); }, 2000);
+
   // ---- MCP ----
   function renderMcp(mcp) {
     mcpList.innerHTML = "";
@@ -869,7 +908,8 @@
   window.addEventListener("message", (event) => {
     const msg = event.data;
     if (msg.type === "data") {
-      const { workflows, usage, mcp, cost, monthly, planMonthlyUsd, planTaxIncluded, usdJpy, recentProjects, todos, currentProject, plan, limits, resets, error, generatedAt } = msg.payload;
+      const { workflows, usage, mcp, cost, monthly, planMonthlyUsd, planTaxIncluded, usdJpy, recentProjects, todos, currentProject, plan, bgTasks, limits, resets, error, generatedAt } = msg.payload;
+      renderBg(bgTasks || []);
       const planEl = document.getElementById("plan-badge");
       if (planEl) planEl.textContent = plan && plan.name ? plan.name : "";
       lastPlanUsd = planMonthlyUsd || 0;

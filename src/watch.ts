@@ -1,4 +1,5 @@
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 
 /**
@@ -13,6 +14,7 @@ import * as path from "path";
 export class ClaudeWatcher {
   private watcher?: fs.FSWatcher;
   private rootWatcher?: fs.FSWatcher;
+  private tmpWatcher?: fs.FSWatcher;
   private pollTimer?: NodeJS.Timeout;
   private debounceTimer?: NodeJS.Timeout;
 
@@ -58,6 +60,22 @@ export class ClaudeWatcher {
       } catch {
         /* 直下監視できなくても致命的でない */
       }
+
+      // <tmp>/claude 配下の *.output（バックグラウンドタスクの出力）を監視
+      try {
+        const tmpClaude = path.join(os.tmpdir(), "claude");
+        if (fs.existsSync(tmpClaude)) {
+          this.tmpWatcher = fs.watch(
+            tmpClaude,
+            { recursive: true },
+            (_e, filename) => {
+              if (!filename || filename.toString().endsWith(".output")) this.fire();
+            }
+          );
+        }
+      } catch {
+        /* tmp 監視できなくても致命的でない */
+      }
     } catch {
       // recursive 非対応プラットフォーム等 → ポーリングにフォールバック
       this.startPolling();
@@ -78,6 +96,7 @@ export class ClaudeWatcher {
     if (this.debounceTimer) clearTimeout(this.debounceTimer);
     if (this.pollTimer) clearInterval(this.pollTimer);
     this.rootWatcher?.close();
+    this.tmpWatcher?.close();
     this.watcher?.close();
   }
 }

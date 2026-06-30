@@ -679,6 +679,52 @@ h2.sec {
   color: var(--vscode-charts-yellow, #d7a942);
 }
 
+/* --- バックグラウンドタスク --- */
+.bg-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  font-size: 11px;
+  border-radius: 4px;
+}
+.bg-item:hover {
+  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.1));
+}
+.bg-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+.bg-dot.live {
+  background: var(--vscode-charts-green, #3fb950);
+  box-shadow: 0 0 4px var(--vscode-charts-green, #3fb950);
+}
+.bg-dot.recent {
+  background: var(--vscode-charts-yellow, #d7a942);
+}
+.bg-dot.stall {
+  background: var(--vscode-errorForeground, #f14c4c);
+}
+.bg-id {
+  font-family: var(--vscode-editor-font-family, monospace);
+  flex: 0 1 auto;
+}
+.bg-age {
+  margin-left: auto;
+  font-size: 10px;
+  opacity: 0.8;
+}
+.bg-age.stall {
+  color: var(--vscode-errorForeground, #f14c4c);
+}
+.bg-size {
+  font-size: 9px;
+  opacity: 0.5;
+  white-space: nowrap;
+}
+
 /* --- 最近のプロジェクト --- */
 .proj-list {
   display: flex;
