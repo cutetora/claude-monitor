@@ -168,6 +168,9 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
           return { planMonthlyUsd: planUsd, planTaxIncluded: ovr <= 0 && taxRate > 0 };
         })(),
         usdJpy: this.ensureFx() ?? null,
+        contextMax:
+          vscode.workspace.getConfiguration("claudeMonitor").get<number>("contextWindowTokens", 1000000) ||
+          1000000,
         recentProjects,
         todos,
         plan,

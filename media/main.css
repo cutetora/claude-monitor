@@ -584,6 +584,32 @@ h2.sec {
   opacity: 0.85;
   margin-bottom: 8px;
 }
+
+/* 現在のコンテキスト使用量 */
+.ctx-block {
+  margin-bottom: 8px;
+}
+
+/* プロジェクト別内訳 */
+.proj-break {
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--vscode-panel-border, rgba(128, 128, 128, 0.2));
+}
+.proj-break-h {
+  font-size: 10px;
+  opacity: 0.6;
+  margin-bottom: 2px;
+}
+.proj-row2 {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  padding: 1px 0;
+}
+.proj-row2 b {
+  font-weight: 600;
+}
 .rate-line b {
   font-weight: 600;
 }

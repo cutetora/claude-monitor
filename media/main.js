@@ -32,7 +32,7 @@
   // 使用量の表示モード: "full"(詳細) → "compact"(簡易) → "ultra"(超簡易)
   let viewMode = prev.viewMode || (prev.compact ? "compact" : "full");
   let lastUsage = null, lastLimits = null, lastCost = null, lastResets = null, lastMonthly = null;
-  let lastPlanUsd = 0, lastMonthlyCost = null, lastUsdJpy = null, lastPlanTaxIncl = false;
+  let lastPlanUsd = 0, lastMonthlyCost = null, lastUsdJpy = null, lastPlanTaxIncl = false, lastContextMax = 1000000;
   let allDone = []; // 完了系（running以外）の全配列
   let collapsedGroups = prev.collapsedGroups || {}; // TODOグループの畳み状態(project→true)
   let archiveOpen = prev.archiveOpen || {}; // アーカイブ(完了)の展開状態(projkey→true)
@@ -538,8 +538,12 @@
     const rate = u.ratePerHour || 0;
 
     if (viewMode === "ultra") {
+      const cx = u.context && u.context.tokens > 0
+        ? `<div class="ultra-rate">文脈 ${fmtTokens(u.context.tokens)} / ${fmtTokens(lastContextMax)} (${Math.min(100, Math.round(u.context.tokens / lastContextMax * 100))}%)</div>`
+        : "";
       usageBody.innerHTML =
         `<div class="ultra-rate">レート ${fmtTokens(rate)}/時（実効）</div>` +
+        cx +
         ultraLine("5h", u.window5h.effective, limits.limit5h, 5, rate) +
         resetBarHtml(reset5hRemaining(u, resets)) +
         ultraLine("週", u.weekly.effective, limits.limitWeekly, 7 * 24, rate);
@@ -549,8 +553,38 @@
 
     const rateLine = `<div class="rate-line" title="cache読込を除く実効トークン">消費レート: <b>${fmtTokens(rate)}/時</b>（直近1h・実効）</div>`;
 
+    // 現在のコンテキスト使用量（最新メッセージの文脈サイズ）
+    let ctxBlock = "";
+    if (u.context && u.context.tokens > 0) {
+      const max = lastContextMax || 1000000;
+      const pct = Math.min(100, Math.round((u.context.tokens / max) * 100));
+      const cls = pct >= 90 ? "danger" : pct >= 70 ? "warn" : "ok";
+      ctxBlock =
+        `<div class="ctx-block" title="現在の会話の文脈サイズ(input+cache)。満杯に近いと自動圧縮される">` +
+        `<div class="bar gauge ${cls}"><span data-w="${pct}"></span></div>` +
+        `<div class="gauge-row"><span>コンテキスト ${fmtTokens(u.context.tokens)} / ${fmtTokens(max)}</span><span>${pct}%</span></div>` +
+        `</div>`;
+    }
+
+    // 今日 + プロジェクト別（通常表示のみ）
+    let todayBlock = "";
+    if (viewMode === "full" && u.today) {
+      const projs = Object.entries(u.byProject || {})
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 4)
+        .map(([p, v]) => `<div class="proj-row2"><span>${esc(baseName(p))}</span><b>${fmtTokens(v)}</b></div>`)
+        .join("");
+      todayBlock =
+        `<div class="usage-card">` +
+        `<div class="usage-head"><span>今日</span><b>${fmtTokens(u.today.effective)}</b></div>` +
+        `<div class="usage-sub">本日の実効トークン</div>` +
+        (projs ? `<div class="proj-break"><div class="proj-break-h">プロジェクト別(週間)</div>${projs}</div>` : "") +
+        `</div>`;
+    }
+
     usageBody.innerHTML =
       rateLine +
+      ctxBlock +
       bucketBlock("5時間窓", u.window5h, {
         extra: resetBarHtml(reset5hRemaining(u, resets)),
         cost: cost.window5h,
@@ -576,7 +610,8 @@
             cost: cost.monthly,
             extra: roiGauge(cost.monthly, lastPlanUsd, lastUsdJpy, lastPlanTaxIncl),
           })
-        : "");
+        : "") +
+      todayBlock;
     applyBarWidths(usageBody);
   }
 
@@ -915,7 +950,8 @@
   window.addEventListener("message", (event) => {
     const msg = event.data;
     if (msg.type === "data") {
-      const { workflows, usage, mcp, cost, monthly, planMonthlyUsd, planTaxIncluded, usdJpy, recentProjects, todos, currentProject, plan, bgTasks, limits, resets, error, generatedAt } = msg.payload;
+      const { workflows, usage, mcp, cost, monthly, planMonthlyUsd, planTaxIncluded, usdJpy, contextMax, recentProjects, todos, currentProject, plan, bgTasks, limits, resets, error, generatedAt } = msg.payload;
+      lastContextMax = contextMax || 1000000;
       renderBg(bgTasks || []);
       const planEl = document.getElementById("plan-badge");
       if (planEl) planEl.textContent = plan && plan.name ? plan.name : "";

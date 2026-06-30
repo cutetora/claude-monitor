@@ -100,6 +100,11 @@
           "default": 0.1,
           "description": "プラン月額にかかる消費税率(日本は0.1)。自動取得の公式定価(税抜)に上乗せして税込表示する。手動planMonthlyUsd指定時は加算しない"
         },
+        "claudeMonitor.contextWindowTokens": {
+          "type": "number",
+          "default": 1000000,
+          "description": "現在のコンテキスト使用量バーの上限(モデルの文脈窓)。opus 1Mなら1000000、標準は200000"
+        },
         "claudeMonitor.usdJpyRate": {
           "type": "number",
           "default": 0,
