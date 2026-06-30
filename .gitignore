@@ -1,4 +1,20 @@
+# build / deps
 node_modules/
 dist/
 *.vsix
+
+# logs / local
+*.log
+.vscode/settings.json
+.vscode/*.local.json
+
+# personal / local data (念のため: 個人データは ~/.claude 側に保存され本来ここには来ない)
+claude-monitor-pricing.json
+claude-monitor-todos.json
+claude-monitor-calibration.json
+*.credentials.json
+
+# OS
 .DS_Store
+Thumbs.db
+desktop.ini

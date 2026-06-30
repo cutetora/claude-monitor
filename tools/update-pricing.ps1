@@ -5,7 +5,9 @@
 # Manual test:  pwsh -NoProfile -File update-pricing.ps1
 
 $ErrorActionPreference = "Continue"
-$claude    = "I:\AI_Claud\npm-global\claude.cmd"
+# claude CLI を PATH から自動検出（環境非依存）
+$claude = (Get-Command claude.cmd -ErrorAction SilentlyContinue).Source
+if (-not $claude) { $claude = (Get-Command claude -ErrorAction SilentlyContinue).Source }
 $priceFile = Join-Path $env:USERPROFILE ".claude\claude-monitor-pricing.json"
 $logFile   = Join-Path $env:USERPROFILE ".claude\claude-monitor-pricing.log"
 
@@ -16,6 +18,7 @@ function Log($m) {
 
 $today = Get-Date -Format "yyyy-MM-dd"
 Log "=== start $today ==="
+if (-not $claude) { Log "claude CLI not found in PATH"; exit 1 }
 
 # Single call: research current official prices via web, end with a simple marker line.
 $prompt = @"

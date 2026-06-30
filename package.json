@@ -1,13 +1,13 @@
 {
   "name": "claude-monitor",
   "displayName": "Claude Monitor",
-  "description": "Claude Code の使用量 / MCP / ワークフローをサイドバーで監視（完全ローカル・ネット送信ゼロ）",
-  "version": "0.1.0",
+  "description": "Claude Code の使用量 / コンテキスト / ワークフロー / バックグラウンド / MCP をサイドバーで監視（ローカル中心・送信は為替レートのみ）",
+  "version": "0.1.1",
   "publisher": "cutetora",
   "private": true,
   "repository": {
     "type": "git",
-    "url": "local:claude-monitor"
+    "url": "https://github.com/cutetora/claude-monitor"
   },
   "engines": {
     "vscode": "^1.90.0"

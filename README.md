@@ -1,40 +1,50 @@
-# Claude Monitor (VSCode 拡張)
+# Claude Monitor
 
-Claude Code の状態を VSCode サイドバーで監視する自作拡張。**完全ローカル・ネット送信ゼロ・APIキー不要**。
+Claude Code の状態を **VSCode サイドバー**で監視する拡張機能。
 
-設計書: `../Lets_bArABarA/docs/claude-monitor-extension-design.md`
+> ローカル中心設計。読み取るのは自分の `~/.claude`（と一時フォルダ）だけ。外部送信は **為替レート(USD/JPY)の取得のみ**（プラン月額の円換算用、公開API・認証不要）。
 
-## 現状 (M1–M5 実装済み)
+## 機能
 
-- ✅ サイドバー WebView の骨組み（activitybar アイコン + ビュー、CSP+nonce）
-- ✅ **使用量**: 5h窓 / 週間(7日) / 直近1h / モデル別。in/out/cache作/cache読の内訳。「簡易」トグルで短縮表示
-- ✅ **上限ゲージ + 到達予測**: 推定上限(設定)に対する%バー。直近1hレートから「このペースで約X後に上限」(ローリング窓の定常状態モデル)
-- ✅ **較正ボタン**: `/usage` の%を手入力 → 現集計から推定上限を逆算保存(自動取得は不可のため)
-- ✅ **コスト$**: モデル別単価表(設定)× トークン = API従量換算の目安(定額プランでは実請求ではない)
-- ✅ **ワークフロー**: 実行中=縦カード(ライブ進捗) / 完了=名前付き正方形タイル(クリックで詳細) / 古い履歴は折りたたみ。2データ源併用(wf_*.json + journal.jsonl)
-- ✅ **MCP**: 設定済み一覧 + 要認証フラグ(●/○)
-- ✅ ファイル監視(`fs.watch` recursive)→デバウンス再集計→更新。設定変更でも即更新。テーマ追従
+- **使用量** — 5時間窓 / 週間 / 月間 / モデル別。実効トークン(cache読除く)の上限ゲージ＋このペースでの到達予測。較正(/usage の%入力)で精度UP、未較正でも過去ログの実績ピークから自動推定
+- **コンテキスト使用量** — 今の会話の文脈サイズ / モデル上限。圧縮(コンパクト)が近いか分かる
+- **5h リセットまでの残り時間バー**
+- **コスト / 費用対効果** — API従量換算の目安$、プラン月額(税込・円換算)との比で「何倍お得か」
+- **ワークフロー** — 実行中はライブ進捗、完了は名前付きタイル＋詳細、古い履歴は折りたたみ
+- **バックグラウンド処理** — 稼働中のタスクを件数＋生存(最終出力からの経過)＋出力プレビューで表示。停滞検知
+- **MCP** — 設定済み/要認証
+- **最近のプロジェクト** — クリックで新規ウィンドウで開く
+- **TODO** — プロジェクト別・折りたたみ・優先度・期限・D&D並べ替え・ソート・完了アーカイブ
+- セクションは見出しドラッグで並べ替え／折りたたみ可
 
-### 今後の候補
-- MCP のライブ接続判定(stdioプロセス/httpポート疎通) ※初版は持たない
-- 週次リセット基準の設定化、上限の自動較正(将来 /usage 取込手段ができれば)
+## インストール（.vsix）
+
+```bash
+code --install-extension claude-monitor-<version>.vsix
+```
+または VSCode の拡張パネル → `...` → 「VSIX からインストール」。
+
+インストール後、左のアクティビティバーに ⚡ アイコンが出る。
 
 ## 開発
 
 ```bash
 npm i
 npm run build      # tsup で dist/extension.js を生成
+npx @vscode/vsce package --allow-missing-repository   # .vsix 作成
 ```
+VSCode でこのフォルダを開き **F5**（Run Extension）でも動作確認できる。
 
-VSCode でこのフォルダを開き **F5**（Run Extension）で Extension Development Host が起動。
-左の ⚡ アイコンから Claude Monitor を開く。
+## プライバシー
 
-`.vsix` 化:
-```bash
-npx vsce package
-code --install-extension claude-monitor-0.1.0.vsix
-```
+- 読むのは `~/.claude/projects/**`（使用量・ワークフロー）、`~/.claude.json`(MCP)、`~/.claude/.credentials.json`(プラン名のみ)、OS一時フォルダの `tasks/*.output`(バックグラウンド)。すべてローカル読み取り。
+- 外部送信は **USD/JPY 為替レート取得のみ**。気になる場合は設定 `claudeMonitor.usdJpyRate` に固定値を入れれば完全オフライン。
+- API キーやトークンを送信・保存しない。
 
-## 設定 (`claudeMonitor.*`)
-- `claudeDir` — `~/.claude` のパス（空なら自動）
-- `refreshDebounceMs` — 監視再集計のデバウンス(ms)
+## 設定（`claudeMonitor.*`）
+
+`limit5hTokens` / `limitWeeklyTokens`（0=自動推定）, `reset5hAt` / `resetWeeklyAt`, `pricing`, `planMonthlyUsd`, `taxRate`, `usdJpyRate`, `contextWindowTokens`, `showCost`, `refreshDebounceMs` など。
+
+## 任意: 料金の自動更新（Windows）
+
+`tools/update-pricing.ps1` を月次タスクに登録すると、公式のプラン料金を web から取得して `~/.claude/claude-monitor-pricing.json` を更新する（claude CLI を使用）。設定しなくても既定値で動く。
