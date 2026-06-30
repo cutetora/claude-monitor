@@ -413,19 +413,30 @@
     const taxNote = taxIncl ? "税込" : "";
     const ratio = apiCost / planUsd;
     const overBreakeven = ratio >= 1;
-    const pct = Math.min(100, Math.round(ratio * 100));
-    const cls = overBreakeven ? "over" : "ok";
     const xstr = ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1);
     const label = overBreakeven
-      ? `費用対効果 <b>×${xstr}</b>`
+      ? `費用対効果 <b>×${xstr}</b> <span class="cost-note">緑=支払い相当 / 青=超過分</span>`
       : `費用対効果 <b>${Math.round(ratio * 100)}%</b> <span class="cost-note">元取れまで</span>`;
+    // バー: 0〜100%(緑) + 超過分(別色)。超過時は緑=支払い相当(1/比率), 残り=超過。
+    let barHtml;
+    if (overBreakeven) {
+      const green = Math.max(6, Math.round((1 / ratio) * 100)); // 支払い相当の割合(最低6%可視)
+      const over = 100 - green;
+      barHtml =
+        `<div class="bar split">` +
+        `<span class="seg ok" data-w="${green}"></span>` +
+        `<span class="seg over" data-w="${over}"></span>` +
+        `</div>`;
+    } else {
+      barHtml = `<div class="bar gauge ok"><span data-w="${Math.round(ratio * 100)}"></span></div>`;
+    }
     // 実質支払い（プラン月額）を円換算
     const payLine = usdJpy
       ? `<div class="roi-pay">実質支払い $${planUsd} ≈ ${fmtYen(planUsd * usdJpy)}/月　<span class="cost-note">${taxNote ? taxNote + "・" : ""}1$≈¥${usdJpy.toFixed(1)}</span></div>`
       : `<div class="roi-pay">実質支払い $${planUsd}/月　<span class="cost-note">${taxNote ? taxNote + "・" : ""}為替取得中…</span></div>`;
     return (
       `<div class="roi">` +
-      `<div class="bar gauge ${cls}"><span data-w="${pct}"></span></div>` +
+      barHtml +
       `<div class="gauge-row"><span>${label}（API $${apiCost >= 100 ? Math.round(apiCost) : apiCost.toFixed(1)} / プラン $${planUsd}）</span></div>` +
       payLine +
       `</div>`
