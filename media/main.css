@@ -693,11 +693,16 @@ h2.sec {
 .bg-preview {
   margin-left: 14px;
   font-size: 10px;
-  opacity: 0.7;
   font-family: var(--vscode-editor-font-family, monospace);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.bg-preview.first {
+  opacity: 0.85;
+}
+.bg-preview.last {
+  opacity: 0.6;
 }
 .bg-item:hover {
   background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.1));
