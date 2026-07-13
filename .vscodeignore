@@ -1,5 +1,7 @@
 .vscode/**
 src/**
+test/**
+docs/**
 node_modules/**
 **/*.ts
 !dist/**

@@ -40,9 +40,10 @@
   let collapsedSections = prev.collapsedSections || {}; // セクション畳み状態(secId→true)
   let sectionOrder = prev.sectionOrder || null; // セクション並び順(id配列)
   let sortMode = prev.sortMode || "manual"; // TODOの並び基準
+  let todoView = prev.todoView || null; // "byProject" | "flat"（nullなら初回payloadの既定を採用）
   let dragKind = null, draggedSecId = null, draggedTodoId = null; // D&D状態
   let todoEditing = false; // TODO入力にフォーカス中は再描画を抑止
-  let lastTodos = [], lastCurrentProject = "";
+  let lastTodos = [], lastCurrentProject = "", lastTodoFlatIds = [];
 
   document.getElementById("refresh").addEventListener("click", () => {
     vscode.postMessage({ type: "refresh" });
@@ -58,6 +59,32 @@
   if (autoBtn) {
     autoBtn.addEventListener("click", () => {
       vscode.postMessage({ type: "autoCalibrate" });
+    });
+  }
+  const mcpProbeBtn = document.getElementById("mcp-probe");
+  if (mcpProbeBtn) {
+    mcpProbeBtn.addEventListener("click", () => {
+      vscode.postMessage({ type: "probeMcp" });
+    });
+  }
+  const oauthEnableBtn = document.getElementById("oauth-enable");
+  if (oauthEnableBtn) {
+    oauthEnableBtn.addEventListener("click", () => {
+      vscode.postMessage({ type: "enableOAuthUsage" });
+    });
+  }
+  const mcpIntervalInput = document.getElementById("mcp-interval");
+  if (mcpIntervalInput) {
+    // change(確定=Enter/blur)時に保存。入力途中の毎キーでは送らない。
+    const commit = () => {
+      let v = parseInt(mcpIntervalInput.value, 10);
+      if (!isFinite(v) || v < 0) v = 0;
+      mcpIntervalInput.value = String(v);
+      vscode.postMessage({ type: "setMcpInterval", value: v });
+    };
+    mcpIntervalInput.addEventListener("change", commit);
+    mcpIntervalInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { commit(); mcpIntervalInput.blur(); }
     });
   }
 
@@ -111,7 +138,7 @@
   });
 
   function saveState() {
-    vscode.setState({ oldOpen, selectedId, viewMode, collapsedGroups, archiveOpen, expandedTodos, collapsedSections, sectionOrder, sortMode });
+    vscode.setState({ oldOpen, selectedId, viewMode, collapsedGroups, archiveOpen, expandedTodos, collapsedSections, sectionOrder, sortMode, todoView });
   }
 
   // ===== セクションのドラッグ&ドロップ並べ替え =====
@@ -157,6 +184,37 @@
       renderTodos(lastTodos, lastCurrentProject);
     });
   }
+  // 表示トグル（プロジェクト別 / 横断）
+  function applyViewToggle() {
+    document.querySelectorAll(".todo-view-toggle .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.view === todoView);
+    });
+  }
+  document.querySelectorAll(".todo-view-toggle .seg-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      todoView = b.dataset.view;
+      saveState();
+      applyViewToggle();
+      renderTodos(lastTodos, lastCurrentProject);
+    });
+  });
+  // 相談ボタン（自動 / 手動）
+  const consultBtn = document.getElementById("todo-consult");
+  if (consultBtn) {
+    consultBtn.addEventListener("click", () => vscode.postMessage({ type: "consultTodos" }));
+  }
+  const consultManualBtn = document.getElementById("todo-consult-manual");
+  if (consultManualBtn) {
+    consultManualBtn.addEventListener("click", () => vscode.postMessage({ type: "consultTodosManual" }));
+  }
+  const clearBtn = document.getElementById("todo-clear");
+  if (clearBtn) {
+    clearBtn.addEventListener("click", () => vscode.postMessage({ type: "clearTodos" }));
+  }
+  // 通知トグル
+  document.querySelectorAll(".ntoggle").forEach((b) => {
+    b.addEventListener("click", () => vscode.postMessage({ type: "toggleNotify", key: b.dataset.key }));
+  });
 
   // セクションごとの折りたたみ（ワークフロー/MCP/最近のプロジェクト/TODO）
   function applySections() {
@@ -361,21 +419,32 @@
   }
 
   // 上限ゲージ + 「このペースで到達まで」予測（ローリング窓の定常状態モデル）
-  function gauge(used, limit, windowHours, rate, isAuto) {
-    if (!limit || limit <= 0) {
+  // basisKind: "real"(OAuth実測) | "manual"(較正済) | "auto"(実績ピーク推定)
+  // realPct: 実測%が来ていればそれを直接ゲージに使う（トークン逆算不能な窓でも%は出す）
+  function gauge(used, limit, windowHours, rate, basisKind, realPct) {
+    const hasReal = typeof realPct === "number" && realPct >= 0;
+    if ((!limit || limit <= 0) && !hasReal) {
       return `<div class="usage-sub">上限の推定材料がまだありません（使うほど自動で精度UP）</div>`;
     }
-    const basis = isAuto
-      ? `<span class="limit-basis" title="過去ログの実績ピークから自動推定。較正ボタンで上書き可">自動</span>`
-      : `<span class="limit-basis calibrated" title="較正済み(/usageの%から)">較正済</span>`;
-    const pct = Math.min(100, Math.round((used / limit) * 100));
-    const over = used >= limit;
+    const basis =
+      basisKind === "real"
+        ? `<span class="limit-basis real" title="Anthropic の使用量API(/usageと同じ)から取得した実測%">実測</span>`
+        : basisKind === "manual"
+        ? `<span class="limit-basis calibrated" title="較正済み(/usageの%から)">較正済</span>`
+        : `<span class="limit-basis" title="過去ログの実績ピークから自動推定。較正ボタンで上書き可">自動</span>`;
+    const pct = hasReal
+      ? Math.min(100, Math.round(realPct))
+      : Math.min(100, Math.round((used / limit) * 100));
+    const over = pct >= 100 || (limit > 0 && used >= limit);
     const cls = pct >= 90 ? "danger" : pct >= 70 ? "warn" : "ok";
 
     // 予測: このレートを維持した場合、ローリング窓は rate×windowHours で頭打ち。
+    // limit が逆算できていない実測窓(limit<=0)ではトークン予測は出さない。
     let proj;
     if (over) {
       proj = `<span class="proj danger">上限到達中</span>`;
+    } else if (limit <= 0) {
+      proj = `<span class="proj">実測${pct}%（このペースの残量予測はトークン上限が未確定のため省略）</span>`;
     } else if (!rate || rate <= 0) {
       proj = `<span class="proj">直近の消費なし（このペースなら上限に達しない）</span>`;
     } else {
@@ -390,11 +459,31 @@
         proj = `<span class="proj danger">このペースで約${fmtDuration(hoursLeft)}後に上限</span>`;
       }
     }
+    const maxStr = limit > 0 ? `~${fmtTokens(limit)} ` : "";
     return (
       `<div class="bar gauge ${cls}"><span data-w="${pct}"></span></div>` +
-      `<div class="gauge-row"><span>${fmtTokens(used)} / ~${fmtTokens(limit)} ${basis}</span><span>${pct}%</span></div>` +
+      `<div class="gauge-row"><span>${fmtTokens(used)} / ${maxStr}${basis}</span><span>${pct}%</span></div>` +
       `<div class="proj-row">${proj}</div>`
     );
+  }
+
+  // 週間のモデル別スコープ枠（例: Fable 7%）。API が返す間だけ表示。
+  function scopedWeeklyHtml(scoped) {
+    if (!scoped || !scoped.length) return "";
+    const rows = scoped
+      .map((s) => {
+        const pct = Math.min(100, Math.round(s.utilization));
+        const cls = pct >= 90 ? "danger" : pct >= 70 ? "warn" : "ok";
+        return (
+          `<div class="scoped-row">` +
+          `<span class="scoped-label">${esc(s.label)}</span>` +
+          `<div class="bar gauge ${cls} mini"><span data-w="${pct}"></span></div>` +
+          `<span class="scoped-pct">${pct}%</span>` +
+          `</div>`
+        );
+      })
+      .join("");
+    return `<div class="scoped-wrap" title="週間のモデル別の枠(実測)">${rows}</div>`;
   }
 
   function fmtCost(c) {
@@ -475,8 +564,13 @@
   }
 
   // 超簡易: ゲージ + MAX / 使用率 / 現ペース使用率 を1行で
-  function ultraLine(label, used, limit, windowHours, rate) {
-    const usedPct = limit > 0 ? Math.round((used / limit) * 100) : null;
+  function ultraLine(label, used, limit, windowHours, rate, realPct) {
+    const hasReal = typeof realPct === "number" && realPct >= 0;
+    const usedPct = hasReal
+      ? Math.min(100, Math.round(realPct))
+      : limit > 0
+      ? Math.round((used / limit) * 100)
+      : null;
     const steady = rate * windowHours;
     const nowPct = limit > 0 ? Math.round((steady / limit) * 100) : null;
     const cls = usedPct == null ? "" : usedPct >= 90 ? "danger" : usedPct >= 70 ? "warn" : "ok";
@@ -506,13 +600,13 @@
     return next - now;
   }
 
-  // 5h窓のリセットまでの残り（較正済 or 推定）
+  // 5h窓のリセットまでの残り（実測 or 較正済 or 推定）
   function reset5hRemaining(u, resets) {
     const cal = resetCountdown(resets.reset5hAt, 5);
-    if (cal != null) return { ms: cal, calibrated: true };
+    if (cal != null) return { ms: cal, source: resets.real5h ? "real" : "calib" };
     if (u.oldestInWindowMs) {
       const left = u.oldestInWindowMs + 5 * 3600 * 1000 - Date.now();
-      if (left > 0) return { ms: left, calibrated: false };
+      if (left > 0) return { ms: left, source: "est" };
     }
     return null;
   }
@@ -521,10 +615,11 @@
     if (!r) return "";
     const total = 5 * 3600 * 1000;
     const elapsed = Math.max(0, Math.min(100, Math.round(((total - r.ms) / total) * 100)));
+    const srcLabel = r.source === "real" ? "実測" : r.source === "calib" ? "較正" : "推定";
     return (
       `<div class="bar reset-bar"><span data-w="${elapsed}"></span></div>` +
       `<div class="gauge-row"><span>5hリセットまで 約${fmtDuration(r.ms / 3600000)}</span>` +
-      `<span>${r.calibrated ? "較正" : "推定"}</span></div>`
+      `<span>${srcLabel}</span></div>`
     );
   }
 
@@ -544,9 +639,10 @@
       usageBody.innerHTML =
         `<div class="ultra-rate">レート ${fmtTokens(rate)}/時（実効）</div>` +
         cx +
-        ultraLine("5h", u.window5h.effective, limits.limit5h, 5, rate) +
+        ultraLine("5h", u.window5h.effective, limits.limit5h, 5, rate, limits.realPct5h) +
         resetBarHtml(reset5hRemaining(u, resets)) +
-        ultraLine("週", u.weekly.effective, limits.limitWeekly, 7 * 24, rate);
+        ultraLine("週", u.weekly.effective, limits.limitWeekly, 7 * 24, rate, limits.realPctWeekly) +
+        scopedWeeklyHtml(limits.weeklyScoped);
       applyBarWidths(usageBody);
       return;
     }
@@ -588,12 +684,12 @@
       bucketBlock("5時間窓", u.window5h, {
         extra: resetBarHtml(reset5hRemaining(u, resets)),
         cost: cost.window5h,
-        gauge: gauge(u.window5h.effective, limits.limit5h, 5, rate, limits.auto5h),
+        gauge: gauge(u.window5h.effective, limits.limit5h, 5, rate, limits.src5h || (limits.auto5h ? "auto" : "manual"), limits.realPct5h),
       }) +
       bucketBlock("週間 (直近7日)", u.weekly, {
         sub: (function () {
           const w = resetCountdown(resets.resetWeeklyAt, 7 * 24);
-          if (w != null) return "リセットまで 約" + fmtDuration(w / 3600000) + "（較正済）";
+          if (w != null) return "リセットまで 約" + fmtDuration(w / 3600000) + (resets.realWeekly ? "（実測）" : "（較正済）");
           if (u.oldestWeeklyMs) {
             const left = u.oldestWeeklyMs + 7 * 24 * 3600 * 1000 - Date.now();
             if (left > 0) return "最古分のリセットまで 約" + fmtDuration(left / 3600000) + "（推定）";
@@ -601,7 +697,9 @@
           return "";
         })(),
         cost: cost.weekly,
-        gauge: gauge(u.weekly.effective, limits.limitWeekly, 7 * 24, rate, limits.autoWeekly),
+        gauge:
+          gauge(u.weekly.effective, limits.limitWeekly, 7 * 24, rate, limits.srcWeekly || (limits.autoWeekly ? "auto" : "manual"), limits.realPctWeekly) +
+          scopedWeeklyHtml(limits.weeklyScoped),
       }) +
       // 月間は通常(full)表示のときだけ。上限ゲージ無しの参考値 + 元取れゲージ
       (viewMode === "full" && lastMonthly
@@ -642,7 +740,9 @@
       row.className = "bg-item";
       row.title = t.id + " / " + t.project;
       let body = "";
-      if (t.first) body += `<div class="bg-preview first" title="何のタスクか(最初の出力)">${esc(t.first)}</div>`;
+      // 記名(title)があれば太字の作業名を先頭に。無ければ従来どおり1行目プレビュー。
+      if (t.title) body += `<div class="bg-title" title="起動時に記名した作業名">${esc(t.title)}</div>`;
+      if (t.first) body += `<div class="bg-preview first" title="出力の最初の行">${esc(t.first)}</div>`;
       if (t.last && t.last !== t.first)
         body += `<div class="bg-preview last" title="現在の出力(最後の行)">↳ ${esc(t.last)}</div>`;
       row.innerHTML =
@@ -660,22 +760,64 @@
   setInterval(() => { if (lastBgTasks.length) renderBg(); }, 2000);
 
   // ---- MCP ----
-  function renderMcp(mcp) {
+  // ドット状態: 実プローブ結果を最優先。未プローブは「未確認(中立)」で、緑=OKは名乗らない。
+  //   ok=緑● / fail・timeout=赤✕ / auth=要認証○ / unknown(未確認)=中立◌
+  function mcpDotState(s, probe) {
+    if (probe) {
+      if (probe.status === "ok") return { cls: "ok", sym: "●", tag: "稼働", detail: probe.detail };
+      if (probe.status === "auth") return { cls: "auth", sym: "○", tag: "要認証", detail: probe.detail };
+      if (probe.status === "timeout") return { cls: "fail", sym: "✕", tag: "無応答", detail: probe.detail };
+      if (probe.status === "unsupported") return { cls: "unknown", sym: "◌", tag: "未対応", detail: probe.detail };
+      return { cls: "fail", sym: "✕", tag: "不通", detail: probe.detail };
+    }
+    if (s.needsAuth) return { cls: "auth", sym: "○", tag: "要認証", detail: "" };
+    return { cls: "unknown", sym: "◌", tag: "未確認", detail: "接続は未確認(稼働可否は未検証)" };
+  }
+  // 状態遷移バッジ（直近30分の復帰/ダウンだけ「今切り替わった」印として出す）
+  function mcpChangeHtml(ch) {
+    if (!ch) return "";
+    const age = Date.now() - ch.atMs;
+    if (age > 30 * 60 * 1000) return ""; // 古い遷移は出さない
+    const up = ch.to === "ok" && ch.from !== "ok";
+    const down = ch.from === "ok" && ch.to !== "ok";
+    if (!up && !down) return "";
+    const label = up ? "↑復帰" : "↓ダウン";
+    const cls = up ? "up" : "down";
+    return `<span class="mcp-change ${cls}" title="前回確認から状態が変化">${label} ${esc(fmtAge(age))}</span>`;
+  }
+  function renderMcp(mcp, probes, probing, probeAtMs, changes) {
+    probes = probes || {};
+    changes = changes || {};
+    // ボタン脇のステータス（最終確認/確認中）
+    const st = document.getElementById("mcp-probe-status");
+    const probeBtn = document.getElementById("mcp-probe");
+    if (probeBtn) probeBtn.disabled = !!probing;
+    if (st) {
+      if (probing) st.textContent = "接続確認中…";
+      else if (probeAtMs) st.textContent = "最終確認 " + new Date(probeAtMs).toLocaleTimeString();
+      else st.textContent = "未確認（押すと実接続で確認）";
+    }
     mcpList.innerHTML = "";
     if (!mcp || !mcp.servers || mcp.servers.length === 0) {
       mcpCount.textContent = "0";
       mcpList.innerHTML = `<div class="empty-msg">MCPサーバー設定なし</div>`;
       return;
     }
-    mcpCount.textContent = mcp.servers.length;
+    // カウントバッジは「稼働確認済み / 全設定数」
+    const okCount = mcp.servers.filter((s) => probes[s.name] && probes[s.name].status === "ok").length;
+    mcpCount.textContent = probeAtMs ? okCount + "/" + mcp.servers.length : String(mcp.servers.length);
     for (const s of mcp.servers) {
+      const probe = probes[s.name];
+      const d = mcpDotState(s, probe);
       const row = document.createElement("div");
-      row.className = "mcp-item" + (s.needsAuth ? " needs-auth" : "");
-      row.title = s.transport + " · " + s.target;
+      row.className = "mcp-item mcp-" + d.cls;
+      row.title = s.transport + " · " + s.target + (d.detail ? "\n" + d.detail : "");
       row.innerHTML =
-        `<span class="mcp-dot ${s.needsAuth ? "auth" : "ok"}">${s.needsAuth ? "○" : "●"}</span>` +
+        `<span class="mcp-dot ${d.cls}">${d.sym}</span>` +
         `<span class="mcp-name">${esc(s.name)}</span>` +
-        (s.needsAuth ? `<span class="mcp-tag">要認証</span>` : `<span class="mcp-tp">${esc(s.transport)}</span>`);
+        `<span class="mcp-tag ${d.cls}">${esc(d.tag)}</span>` +
+        mcpChangeHtml(changes[s.name]) +
+        (d.detail && d.cls !== "unknown" ? `<span class="mcp-detail">${esc(String(d.detail).slice(0, 40))}</span>` : `<span class="mcp-tp">${esc(s.transport)}</span>`);
       mcpList.appendChild(row);
     }
   }
@@ -714,17 +856,39 @@
   function projKey(p) {
     return String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
   }
+  // 本当の優先度 score(1–100) の帯クラスとバッジ
+  function scoreBandClass(s) {
+    if (s == null) return "unscored";
+    if (s <= 10) return "s-now";
+    if (s <= 29) return "s-high";
+    if (s <= 49) return "s-mid";
+    if (s <= 69) return "s-low";
+    if (s <= 89) return "s-hold";
+    return "s-ice";
+  }
+  function scoreBadge(t) {
+    if (t.score == null) return `<span class="score-badge unscored" title="未採点（相談で整理）">未</span>`;
+    return `<span class="score-badge ${scoreBandClass(t.score)}" title="本当の優先度(1=最優先)">${t.score}</span>`;
+  }
 
-  function todoRow(t) {
+  function todoRow(t, opts) {
+    opts = opts || {};
+    const flat = !!opts.flat;
+    const draggable = sortMode === "manual" && !flat; // 横断ビューは計算順なのでD&D無効
     const expanded = !!expandedTodos[t.id];
     const item = document.createElement("div");
-    item.className = "todo-item" + (t.done ? " done" : "");
-    const grip =
-      sortMode === "manual"
-        ? `<span class="todo-grip" title="ドラッグで並べ替え">⠿</span>`
-        : "";
+    item.className = "todo-item" + (t.done ? " done" : "") + (flat ? " flat" : "");
+    const grip = draggable
+      ? `<span class="todo-grip" title="ドラッグで並べ替え">⠿</span>`
+      : "";
+    const flatHead = flat
+      ? `<span class="todo-order">${(opts.index ?? 0) + 1}</span>` +
+        scoreBadge(t) +
+        `<span class="todo-projbadge" title="${esc(t.project)}">${esc(baseName(t.project))}</span>`
+      : "";
     item.innerHTML =
       grip +
+      flatHead +
       `<button class="todo-check" title="完了切替">${t.done ? "☑" : "☐"}</button>` +
       `<button class="todo-caret" title="詳細">${expanded ? "▾" : "▸"}</button>` +
       `<span class="todo-title">${esc(t.title)}</span>` +
@@ -748,9 +912,9 @@
       renderTodos(lastTodos, lastCurrentProject);
     });
 
-    // 行全体をドラッグ可能に（手動モード時）。詳細パネルのテキスト編集を妨げないよう
-    // wrap ではなく item(行)に付ける。
-    if (sortMode === "manual") {
+    // 行全体をドラッグ可能に（手動モード・プロジェクト別のみ）。詳細パネルの
+    // テキスト編集を妨げないよう wrap ではなく item(行)に付ける。
+    if (draggable) {
       item.draggable = true;
       item.classList.add("draggable");
       item.addEventListener("dragstart", (e) => {
@@ -781,6 +945,14 @@
     switch (sortMode) {
       case "priority":
         return arr.sort((a, b) => rank[b.priority] - rank[a.priority] || a.order - b.order);
+      case "score":
+        // 採点済み(score昇順=1が上) → 未採点は末尾(order順)
+        return arr.sort((a, b) => {
+          const as = a.score != null, bs = b.score != null;
+          if (as !== bs) return as ? -1 : 1;
+          if (as && bs && a.score !== b.score) return a.score - b.score;
+          return a.order - b.order;
+        });
       case "due":
         return arr.sort((a, b) => {
           if (!a.due && !b.due) return a.order - b.order;
@@ -793,6 +965,15 @@
       default:
         return arr.sort((a, b) => a.order - b.order); // 手動
     }
+  }
+
+  // textarea を中身が全部見える高さへ自動調整（スクロールさせず行を開く）
+  function autoGrowTextarea(ta) {
+    if (!ta) return;
+    ta.style.height = "auto";
+    const h = ta.scrollHeight;
+    // 折りたたみ等で非表示のときは scrollHeight=0 → auto(rows基準)のまま据え置き
+    if (h > 0) ta.style.height = h + "px";
   }
 
   function todoDetail(t) {
@@ -814,7 +995,9 @@
       `</div>`;
     const send = (patch) => vscode.postMessage({ type: "todoSet", id: t.id, patch });
     d.querySelector(".td-title").addEventListener("change", (e) => send({ title: e.target.value }));
-    d.querySelector(".td-note").addEventListener("change", (e) => send({ detail: e.target.value }));
+    const note = d.querySelector(".td-note");
+    note.addEventListener("change", (e) => send({ detail: e.target.value }));
+    note.addEventListener("input", () => autoGrowTextarea(note)); // 打つ端から高さを伸ばす
     d.querySelector(".td-pri").addEventListener("change", (e) => send({ priority: e.target.value }));
     d.querySelector(".td-due").addEventListener("change", (e) => send({ due: e.target.value || null }));
     d.querySelector(".td-up").addEventListener("click", () => vscode.postMessage({ type: "todoMove", id: t.id, dir: -1 }));
@@ -851,12 +1034,50 @@
     });
   }
 
+  // 横断（フラット）ビュー: 全プロジェクトを「本当の優先度」順に1本で並べる
+  function renderTodosFlat() {
+    const byId = {};
+    for (const t of lastTodos) byId[t.id] = t;
+    const ordered = (lastTodoFlatIds || []).map((id) => byId[id]).filter(Boolean);
+    if (ordered.length === 0) {
+      todoGroups.innerHTML = `<div class="empty-msg">アクティブなTODOなし</div>`;
+      return;
+    }
+    const unscored = ordered.filter((t) => t.score == null).length;
+    if (unscored > 0) {
+      const banner = document.createElement("button");
+      banner.className = "consult-banner";
+      banner.innerHTML = `⚠ ${unscored}件 未採点 — <b>相談で整理</b>`;
+      banner.addEventListener("click", () => vscode.postMessage({ type: "consultTodos" }));
+      todoGroups.appendChild(banner);
+    }
+    let dividerDone = false;
+    ordered.forEach((t, i) => {
+      if (!dividerDone && t.score == null) {
+        const div = document.createElement("div");
+        div.className = "flat-divider";
+        div.textContent = "── 未採点 ──";
+        todoGroups.appendChild(div);
+        dividerDone = true;
+      }
+      todoGroups.appendChild(todoRow(t, { flat: true, index: i }));
+    });
+    // 展開中の詳細メモを全高表示
+    todoGroups.querySelectorAll(".td-note").forEach(autoGrowTextarea);
+  }
+
   function renderTodos(todos, currentProject) {
     lastTodos = todos || [];
     lastCurrentProject = currentProject || "";
     if (todoEditing) return; // 編集中はDOMを保持
-    todoCount.textContent = lastTodos.length;
+    // 見出しバッジはアクティブ(未完了)だけを数える（アーカイブ済みは除外）
+    todoCount.textContent = lastTodos.filter((t) => !t.done).length;
     todoGroups.innerHTML = "";
+
+    if (todoView === "flat") {
+      renderTodosFlat();
+      return;
+    }
 
     // プロジェクトごとにグルーピング（パス正規化キーで統合、表示は代表の原文）
     const curKey = projKey(currentProject);
@@ -937,6 +1158,8 @@
       }
       todoGroups.appendChild(group);
     }
+    // 展開中の詳細メモは、開いた時点で中身が全部見える高さにする
+    todoGroups.querySelectorAll(".td-note").forEach(autoGrowTextarea);
   }
 
   function render(workflows) {
@@ -950,8 +1173,11 @@
   window.addEventListener("message", (event) => {
     const msg = event.data;
     if (msg.type === "data") {
-      const { workflows, usage, mcp, cost, monthly, planMonthlyUsd, planTaxIncluded, usdJpy, contextMax, recentProjects, todos, currentProject, plan, bgTasks, limits, resets, error, generatedAt } = msg.payload;
+      const { workflows, usage, mcp, mcpProbe, mcpProbing, mcpProbeAtMs, mcpProbeIntervalMin, mcpChange, cost, monthly, planMonthlyUsd, planTaxIncluded, usdJpy, oauthUsageOn, notifyFlags, contextMax, recentProjects, todos, todoFlatIds, todoDefaultView, currentProject, plan, bgTasks, limits, resets, error, generatedAt } = msg.payload;
       lastContextMax = contextMax || 1000000;
+      lastTodoFlatIds = todoFlatIds || [];
+      if (todoView === null) todoView = todoDefaultView || "byProject"; // 初回は既定を採用
+      applyViewToggle();
       renderBg(bgTasks || []);
       const planEl = document.getElementById("plan-badge");
       if (planEl) planEl.textContent = plan && plan.name ? plan.name : "";
@@ -960,7 +1186,21 @@
       lastMonthlyCost = cost ? cost.monthly : null;
       lastUsdJpy = usdJpy || null;
       renderUsage(usage, limits, cost, resets, monthly);
-      renderMcp(mcp);
+      // OAuth実測が未有効の時だけ「実測を有効化」導線を出す
+      const oauthCta = document.getElementById("oauth-cta");
+      if (oauthCta) oauthCta.classList.toggle("hidden", !!oauthUsageOn);
+      // 通知トグルの ON/OFF 表示を反映
+      if (notifyFlags) {
+        document.querySelectorAll(".ntoggle").forEach((b) => {
+          b.classList.toggle("active", !!notifyFlags[b.dataset.key]);
+        });
+      }
+      renderMcp(mcp, mcpProbe || {}, !!mcpProbing, mcpProbeAtMs || 0, mcpChange || {});
+      // 間隔入力: 編集中(フォーカス中)でなければ保存値を反映
+      const mcpIv = document.getElementById("mcp-interval");
+      if (mcpIv && document.activeElement !== mcpIv) {
+        mcpIv.value = String(mcpProbeIntervalMin != null ? mcpProbeIntervalMin : 0);
+      }
       renderProjects(recentProjects);
       renderTodos(todos, currentProject);
       render(workflows || []);
@@ -976,5 +1216,6 @@
   applyOldOpen();
   applyViewMode();
   applySections();
+  applyViewToggle();
   vscode.postMessage({ type: "refresh" });
 })();

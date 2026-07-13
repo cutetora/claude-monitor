@@ -2,19 +2,22 @@
 
 Claude Code の状態を **VSCode サイドバー**で監視する拡張機能。
 
-> ローカル中心設計。読み取るのは自分の `~/.claude`（と一時フォルダ）だけ。外部送信は **為替レート(USD/JPY)の取得のみ**（プラン月額の円換算用、公開API・認証不要）。
+> ローカル中心設計。読み取るのは自分の `~/.claude`（と一時フォルダ）だけ。外部送信は **①為替レート(USD/JPY)の取得**（公開API・認証不要）と、**②Anthropic の使用量API取得（既定OFF・オプトイン）**（`/usage` と同じ実測%。有効化した時のみ、自分のOAuthトークンを公式APIへ送信）だけ。
+
+> **動作環境**: 開発・動作確認は **Windows のみ**で行っています。macOS / Linux は未検証です（`fs.watch` はポーリングにフォールバック、MCPプローブの `spawn` 等はOS差の影響を受け得ます）。
 
 ## 機能
 
-- **使用量** — 5時間窓 / 週間 / 月間 / モデル別。実効トークン(cache読除く)の上限ゲージ＋このペースでの到達予測。較正(/usage の%入力)で精度UP、未較正でも過去ログの実績ピークから自動推定
+- **使用量** — 5時間窓 / 週間 / 月間 / モデル別。実効トークン(cache読除く)の上限ゲージ＋このペースでの到達予測。既定は較正(/usage の%入力)や過去ログの実績ピークからの自動推定。パネルの **「実測を有効化」ボタン**（同意ダイアログ付き）で Anthropic の使用量API から本物の使用率(%)とリセット時刻を自動取得できる（`/usage` と同じ・「実測」表示）
 - **コンテキスト使用量** — 今の会話の文脈サイズ / モデル上限。圧縮(コンパクト)が近いか分かる
 - **5h リセットまでの残り時間バー**
 - **コスト / 費用対効果** — API従量換算の目安$、プラン月額(税込・円換算)との比で「何倍お得か」
 - **ワークフロー** — 実行中はライブ進捗、完了は名前付きタイル＋詳細、古い履歴は折りたたみ
 - **バックグラウンド処理** — 稼働中のタスクを件数＋生存(最終出力からの経過)＋出力プレビューで表示。停滞検知
-- **MCP** — 設定済み/要認証
+- **MCP** — 設定済み一覧。既定は「未確認(中立)」表示で、**緑=稼働は名乗らない**（ライブ接続はファイルに無いため）。「接続確認」ボタンで各サーバーへ実際に `initialize` して**本当に稼働しているか**を確認（stdioは起動して1往復、http/sseはPOST）。押した時だけ実行・自動連射しない
+- **通知（プッシュ・既定OFF）** — ①使用量が閾値(80/90%)超 ②BGタスク停滞/ワークフロー完了・失敗 ③5hリセット・コンテキスト圧縮間近、を個別ON/OFFでトースト通知。`notifyTts` で noaTTS(Sara Player) 読み上げも可
 - **最近のプロジェクト** — クリックで新規ウィンドウで開く
-- **TODO** — プロジェクト別・折りたたみ・優先度・期限・D&D並べ替え・ソート・完了アーカイブ
+- **TODO** — プロジェクト別/横断トグル、優先度4段階＋**本当の優先度 score(1–100)**、期限・D&D並べ替え・ソート・完了アーカイブ。**横断ビュー**で全プロジェクトを真の優先度順に一列表示。**「相談」ボタン**＋consult skill で Claude が対話整理して score を振る
 - セクションは見出しドラッグで並べ替え／折りたたみ可
 
 ## インストール（.vsix）
@@ -25,6 +28,16 @@ code --install-extension claude-monitor-<version>.vsix
 または VSCode の拡張パネル → `...` → 「VSIX からインストール」。
 
 インストール後、左のアクティビティバーに ⚡ アイコンが出る。
+
+## 有効化・前提（はじめに読む）
+
+- **動作環境**: 開発・確認は **Windows のみ**。macOS / Linux は未検証（`fs.watch` はポーリングにフォールバック）。
+- **プライバシー配慮の機能は既定オフ（オプトイン）**。使う分だけパネルのボタン/トグルでオンにする:
+  - **実測使用量%** … 使用量パネルの「実測を有効化」ボタン（同意ダイアログ付き）
+  - **通知** … 使用量パネルの 🔔 トグル（`使用量` / `BG/WF` / `リセット`）。押すとON/OFF
+  - **MCP接続確認** … MCP欄の「接続確認」ボタン（or `mcpProbeIntervalMin` で定期）
+  - **Claude Code連携（TODO追加・相談）** … コマンドパレット「Claude Monitor: Claude Code連携をセットアップ」を1回実行
+- **通知の読み上げ（🔊TTS）には、ローカルのTTSサーバーが別途必要**。`POST /say` で `{"text":"..."}`(UTF-8) を受けるサーバーを想定（既定 `http://127.0.0.1:7870/say`＝noaTTS/Sara Player）。**無くても他機能に影響はなく、TTSが無反応になるだけ**。エンドポイントは `notifyTtsEndpoint` で変更可。
 
 ## 開発
 
@@ -37,13 +50,40 @@ VSCode でこのフォルダを開き **F5**（Run Extension）でも動作確�
 
 ## プライバシー
 
-- 読むのは `~/.claude/projects/**`（使用量・ワークフロー）、`~/.claude.json`(MCP)、`~/.claude/.credentials.json`(プラン名のみ)、OS一時フォルダの `tasks/*.output`(バックグラウンド)。すべてローカル読み取り。
-- 外部送信は **USD/JPY 為替レート取得のみ**。気になる場合は設定 `claudeMonitor.usdJpyRate` に固定値を入れれば完全オフライン。
-- API キーやトークンを送信・保存しない。
+- 読むのは `~/.claude/projects/**`（使用量・ワークフロー）、`~/.claude.json`(MCP)、`~/.claude/.credentials.json`(プラン名 + OAuthトークン)、OS一時フォルダの `tasks/*.output`(バックグラウンド)。すべてローカル読み取り。
+- 外部送信は2つだけ:
+  - **USD/JPY 為替レート取得**（公開API・認証不要）。設定 `claudeMonitor.usdJpyRate` に固定値を入れれば止まる。
+  - **Anthropic 使用量API (`/api/oauth/usage`)** — **既定OFF（オプトイン）**。パネルの「実測を有効化」ボタン（または設定 `claudeMonitor.useOAuthUsage=true`）で有効化した時のみ、`~/.claude/.credentials.json` の自分のOAuthトークンを Anthropic 公式APIへ送る（`/usage` 機能と同じ）。**会話内容・ログは一切送らない。** いつでも `false` に戻せば止まり、従来の較正/推定に戻る。
+    - **同意事項（有効化ボタンにも明記）**: このエンドポイントは**非公開（公式ドキュメント外）**であり、**Anthropic が予告なく変更・廃止する場合がある**。廃止された場合、実測は取得できなくなり自動で従来の推定表示に戻る（拡張の不具合ではない）。
+- 上記トークンは Anthropic 公式API以外へは送らず、拡張側で保存もしない。
+- MCP「接続確認」ボタンを押した時のみ、設定済みMCPサーバーへ `initialize` を1回送る（stdioはローカルプロセス起動、http/sseは設定のURLへPOST）。ボタン押下時だけで、自動では実行しない。
+- `notifyTts` をONにした時のみ、通知テキストを `notifyTtsEndpoint`（既定はローカル `127.0.0.1`）へ POST する。既定OFF。会話内容は送らない。
 
 ## 設定（`claudeMonitor.*`）
 
-`limit5hTokens` / `limitWeeklyTokens`（0=自動推定）, `reset5hAt` / `resetWeeklyAt`, `pricing`, `planMonthlyUsd`, `taxRate`, `usdJpyRate`, `contextWindowTokens`, `showCost`, `refreshDebounceMs` など。
+`useOAuthUsage`（既定false=オプトイン。true or パネルの「実測を有効化」で使用量APIから実測%を取得）, `mcpProbeIntervalMin`（既定0=自動しない。値を入れるとパネル表示中のみN分ごとにMCP実接続確認。推奨10以上）, `todoDefaultView`（byProject/flat）, `consultDueSoonDays`, `notifyUsage` / `notifyUsageThresholds`（既定80/90）/ `notifyTasks` / `notifyBgStallSec` / `notifyReset` / `notifyTts` / `notifyTtsEndpoint`（通知・すべて既定オフ、🔔トグルで切替）, `limit5hTokens` / `limitWeeklyTokens`（0=自動推定）, `reset5hAt` / `resetWeeklyAt`, `pricing`, `planMonthlyUsd`, `taxRate`, `usdJpyRate`, `contextWindowTokens`（0=自動判定）, `showCost`, `refreshDebounceMs` など。
+
+## CLI / Claude Code からTODOを追加
+
+`tools/add-todo.mjs` で、サイドバーのTODOをコマンドから追加・編集できる（拡張と同じ `~/.claude/claude-monitor-todos.json` に書くので、watcherが即反映）。
+
+```bash
+# 追加（優先度・期限つき）
+node tools/add-todo.mjs "リリースノートを書く" --project "/path/to/proj" --priority high --due 2026-07-20
+# 一覧
+node tools/add-todo.mjs --list
+# 既存を編集（id か タイトル部分一致で対象指定）
+node tools/add-todo.mjs set --match "リリースノート" --priority med --due null
+```
+
+### Claude Code から追加する（配布物でもOK）
+
+コマンドパレットで **「Claude Monitor: Claude Code連携をセットアップ (TODO追加)」** を一度実行すると:
+
+- 同梱スクリプトを安定パス `~/.claude/claude-monitor-add-todo.mjs` へコピー（拡張バージョンに依存しない）
+- `~/.claude/skills/claude-monitor-todo/` に **skill** を設置（Claude Code が説明文で自動起動）
+
+以後、Claude Code に「TODOに追加して」と頼むと、**優先度・期限を尋ねてから**サイドバーのTODOへ登録します。opt-in（このコマンドを押した時だけ）で、ユーザーの `CLAUDE.md` は書き換えません。
 
 ## 任意: 料金の自動更新（Windows）
 

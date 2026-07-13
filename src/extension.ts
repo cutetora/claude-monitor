@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { MonitorViewProvider } from "./providers/MonitorView";
 import { ClaudeWatcher } from "./watch";
 import { resolveClaudeDir } from "./data/paths";
+import { setupClaudeCodeTodo } from "./setupIntegration";
 
 export function activate(context: vscode.ExtensionContext) {
   const provider = new MonitorViewProvider(context.extensionUri);
@@ -19,6 +20,12 @@ export function activate(context: vscode.ExtensionContext) {
     )
   );
 
+  context.subscriptions.push(
+    vscode.commands.registerCommand("claudeMonitor.setupClaudeCodeTodo", () =>
+      setupClaudeCodeTodo(context)
+    )
+  );
+
   const debounceMs = vscode.workspace
     .getConfiguration("claudeMonitor")
     .get<number>("refreshDebounceMs", 1000);
@@ -28,6 +35,11 @@ export function activate(context: vscode.ExtensionContext) {
   );
   watcher.start();
   context.subscriptions.push({ dispose: () => watcher.dispose() });
+
+  // アイドル中でも OAuth 実測%やリセット残時間を更新するため、定期的に再描画する。
+  // ローカル集計は mtime で窓外ファイルを捨てるので毎分でも軽い。
+  const tick = setInterval(() => provider.refresh(), 60 * 1000);
+  context.subscriptions.push({ dispose: () => clearInterval(tick) });
 
   // 設定（推定上限など）変更時も即再描画
   context.subscriptions.push(

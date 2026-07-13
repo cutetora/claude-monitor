@@ -20,6 +20,8 @@ export interface Todo {
   due: string | null; // ISO日付(YYYY-MM-DD) or null
   order: number; // プロジェクト内の並び順
   createdMs: number;
+  score?: number; // 本当の優先度 1–100（1=最優先）。未設定=未採点
+  scoredAt?: number; // 採点時刻(ms)。相談の鮮度表示・任意
 }
 
 interface TodoFile {
@@ -47,8 +49,17 @@ function pri(v: unknown): Priority {
     : "none";
 }
 
+/** score を 1–100 の整数に丸める。範囲外/非数は undefined（未採点）。 */
+export function clampScore(v: unknown): number | undefined {
+  const n = typeof v === "number" ? v : Number(v);
+  if (!Number.isFinite(n)) return undefined;
+  const i = Math.round(n);
+  if (i < 1 || i > 100) return undefined;
+  return i;
+}
+
 function normalize(t: Partial<Todo>): Todo {
-  return {
+  const out: Todo = {
     id: String(t.id || ""),
     project: String(t.project || ""),
     title: String(t.title || ""),
@@ -60,6 +71,12 @@ function normalize(t: Partial<Todo>): Todo {
     order: typeof t.order === "number" ? t.order : 0,
     createdMs: typeof t.createdMs === "number" ? t.createdMs : 0,
   };
+  const s = clampScore(t.score);
+  if (s !== undefined) {
+    out.score = s;
+    if (typeof t.scoredAt === "number") out.scoredAt = t.scoredAt;
+  }
+  return out;
 }
 
 export function saveTodos(claudeDir: string, todos: Todo[]): void {
@@ -106,6 +123,16 @@ export function patchTodo(
   if (patch.priority) t.priority = pri(patch.priority);
   if (patch.importance) t.importance = pri(patch.importance);
   if (patch.due !== undefined) t.due = patch.due ? String(patch.due) : null;
+  if (patch.score !== undefined) {
+    const s = clampScore(patch.score);
+    if (s === undefined) {
+      delete t.score; // null や範囲外 = 未採点に戻す
+      delete t.scoredAt;
+    } else {
+      t.score = s;
+      t.scoredAt = typeof patch.scoredAt === "number" ? patch.scoredAt : Date.now();
+    }
+  }
   return todos;
 }
 

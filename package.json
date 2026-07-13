@@ -1,10 +1,12 @@
 {
   "name": "claude-monitor",
   "displayName": "Claude Monitor",
-  "description": "Claude Code の使用量 / コンテキスト / ワークフロー / バックグラウンド / MCP をサイドバーで監視（ローカル中心・送信は為替レートのみ）",
-  "version": "0.1.1",
+  "description": "Claude Code の使用量 / コンテキスト / ワークフロー / バックグラウンド / MCP をサイドバーで監視（ローカル中心・外部送信は為替レート取得と任意のOAuth使用量API取得のみ）",
+  "version": "0.4.1",
   "publisher": "cutetora",
-  "private": true,
+  "private": false,
+  "license": "MIT",
+  "icon": "media/icon.png",
   "repository": {
     "type": "git",
     "url": "https://github.com/cutetora/claude-monitor"
@@ -41,6 +43,10 @@
         "command": "claudeMonitor.refresh",
         "title": "Claude Monitor: 更新",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "claudeMonitor.setupClaudeCodeTodo",
+        "title": "Claude Monitor: Claude Code連携をセットアップ (TODO追加)"
       }
     ],
     "menus": {
@@ -64,6 +70,57 @@
           "type": "number",
           "default": 1000,
           "description": "ファイル変更後の再集計デバウンス(ms)"
+        },
+        "claudeMonitor.useOAuthUsage": {
+          "type": "boolean",
+          "default": false,
+          "description": "本物の使用率(%)を Anthropic の OAuth 使用量APIから取得する（/usage と同じ実測値）。既定OFF(オプトイン)。ONにすると ~/.claude/.credentials.json の自分のOAuthトークンを Anthropic 公式APIへ送る（会話内容・ログは送らない）。使用量パネルの「実測を有効化」ボタンからも同意付きで有効化できる。※このエンドポイントは非公開で、公式が予告なく変更・廃止する場合がある（その時は自動で従来の推定表示に戻る）"
+        },
+        "claudeMonitor.mcpProbeIntervalMin": {
+          "type": "number",
+          "default": 0,
+          "description": "MCPサーバーへの実接続確認(initialize)を自動で行う間隔(分)。0=自動しない(手動「接続確認」ボタンのみ)。値を入れると、パネルが表示されている時だけ・その間隔ごとに自動プローブする。プロセスを実起動するので重い/副作用があり得る。推奨は10以上（短い値は非推奨）"
+        },
+        "claudeMonitor.notifyUsage": {
+          "type": "boolean",
+          "default": false,
+          "description": "【通知①使用量】5時間窓/週間の使用量が閾値(既定80/90%)を超えたらトースト通知する。OAuth実測%があればそれ、無ければ上限ゲージ%で判定"
+        },
+        "claudeMonitor.notifyUsageThresholds": {
+          "type": "array",
+          "items": { "type": "number" },
+          "default": [80, 90],
+          "description": "使用量アラートを出す閾値(%)。昇順の数値配列。越えるたびに1回ずつ通知（下回ると再アーム）"
+        },
+        "claudeMonitor.notifyTasks": {
+          "type": "boolean",
+          "default": false,
+          "description": "【通知②BG/WF】バックグラウンドタスクの停滞（一定時間 出力なし）と、ワークフローの完了/失敗をトースト通知する"
+        },
+        "claudeMonitor.notifyBgStallSec": {
+          "type": "number",
+          "default": 120,
+          "description": "バックグラウンドタスクを「停滞」とみなす秒数（最終出力からの経過）。notifyTasks が ON の時に使う"
+        },
+        "claudeMonitor.notifyReset": {
+          "type": "boolean",
+          "default": false,
+          "description": "【通知③リセット/圧縮】5時間ウィンドウのリセット（予算回復）と、コンテキストが満杯間近(85%)になった時をトースト通知する"
+        },
+        "claudeMonitor.notifyTts": {
+          "type": "boolean",
+          "default": false,
+          "description": "通知①②③を noaTTS(Sara Player) API で読み上げる。ONにすると各通知テキストを notifyTtsEndpoint へ送る"
+        },
+        "claudeMonitor.notifyTtsEndpoint": {
+          "type": "string",
+          "default": "http://127.0.0.1:7870/say",
+          "description": "notifyTts の送信先。JSON {\"text\":\"...\"} を UTF-8 で POST する（noaTTS/Sara Player の /say）"
+        },
+        "claudeMonitor.mcpNotifyOnChange": {
+          "type": "boolean",
+          "default": false,
+          "description": "MCPサーバーの稼働状態が前回プローブから切り替わった時(↑復帰 / ↓ダウン)に通知を出す。既定OFF=静か。ONにすると接続確認のたびに変化があればトースト表示（パネル内では常に「↑復帰/↓ダウン」バッジが出る）"
         },
         "claudeMonitor.limit5hTokens": {
           "type": "number",
@@ -100,10 +157,21 @@
           "default": 0.1,
           "description": "プラン月額にかかる消費税率(日本は0.1)。自動取得の公式定価(税抜)に上乗せして税込表示する。手動planMonthlyUsd指定時は加算しない"
         },
+        "claudeMonitor.todoDefaultView": {
+          "type": "string",
+          "enum": ["byProject", "flat"],
+          "default": "byProject",
+          "description": "TODOの初期表示。byProject=プロジェクト別グループ / flat=プロジェクト横断（本当の優先度 score 順で全部並べる）。パネルのトグルでも切替可"
+        },
+        "claudeMonitor.consultDueSoonDays": {
+          "type": "number",
+          "default": 3,
+          "description": "「相談」整理で『期日が近い』とみなす日数。これ以内(＋超過)のTODOは自動的に上位確定にする"
+        },
         "claudeMonitor.contextWindowTokens": {
           "type": "number",
-          "default": 1000000,
-          "description": "現在のコンテキスト使用量バーの上限(モデルの文脈窓)。opus 1Mなら1000000、標準は200000"
+          "default": 0,
+          "description": "コンテキスト使用量バーの上限(モデルの文脈窓)。0=自動判定（観測した文脈が20万超なら1M / モデル名に1m表記があれば1M / それ以外は20万）。固定したい場合のみ数値を入れる（opus 1M=1000000, 標準=200000）"
         },
         "claudeMonitor.usdJpyRate": {
           "type": "number",
@@ -126,6 +194,7 @@
   "scripts": {
     "build": "tsup",
     "watch": "tsup --watch",
+    "test": "node --test --experimental-strip-types \"test/**/*.test.ts\"",
     "vscode:prepublish": "npm run build"
   },
   "devDependencies": {

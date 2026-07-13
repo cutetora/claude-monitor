@@ -578,6 +578,59 @@ h2.sec {
 .usage-tools .mini-btn {
   margin-left: 0;
 }
+.notify-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+  font-size: 11px;
+}
+.notify-label {
+  opacity: 0.7;
+}
+.ntoggle {
+  background: transparent;
+  color: var(--vscode-foreground);
+  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.4));
+  border-radius: 10px;
+  padding: 0 8px;
+  font-size: 10px;
+  line-height: 16px;
+  cursor: pointer;
+  opacity: 0.6;
+}
+.ntoggle::before {
+  content: "○ ";
+}
+.ntoggle.active {
+  background: var(--vscode-button-background, #0e639c);
+  color: var(--vscode-button-foreground, #fff);
+  border-color: transparent;
+  opacity: 1;
+}
+.ntoggle.active::before {
+  content: "● ";
+}
+.oauth-cta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  font-size: 11px;
+  border-radius: 5px;
+  background: var(--vscode-inputValidation-infoBackground, rgba(55, 148, 255, 0.12));
+  border: 1px solid var(--vscode-inputValidation-infoBorder, rgba(55, 148, 255, 0.4));
+}
+.oauth-cta .mini-btn {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.oauth-cta.hidden {
+  display: none;
+}
 
 .rate-line {
   font-size: 11px;
@@ -645,9 +698,42 @@ h2.sec {
   background: var(--vscode-charts-green, #3fb950);
   color: #052;
 }
+.limit-basis.real {
+  background: var(--vscode-charts-blue, #3794ff);
+  color: #021;
+  font-weight: 600;
+}
 .proj-row {
   margin-top: 4px;
   font-size: 11px;
+}
+.scoped-wrap {
+  margin-top: 5px;
+  padding-left: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.scoped-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  opacity: 0.92;
+}
+.scoped-label {
+  flex: 0 0 auto;
+  min-width: 42px;
+  opacity: 0.85;
+}
+.scoped-row .bar.gauge.mini {
+  flex: 1 1 auto;
+}
+.scoped-pct {
+  flex: 0 0 auto;
+  min-width: 30px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 .proj {
   display: inline-block;
@@ -704,6 +790,74 @@ h2.sec {
   font-size: 9px;
   color: var(--vscode-charts-yellow, #d7a942);
 }
+.mcp-dot.fail {
+  color: var(--vscode-charts-red, #f14c4c);
+}
+.mcp-dot.unknown {
+  color: var(--vscode-descriptionForeground, #888);
+  opacity: 0.6;
+}
+.mcp-tag.ok {
+  color: var(--vscode-charts-green, #3fb950);
+}
+.mcp-tag.fail {
+  color: var(--vscode-charts-red, #f14c4c);
+}
+.mcp-tag.unknown {
+  color: var(--vscode-descriptionForeground, #888);
+  opacity: 0.75;
+}
+.mcp-detail {
+  font-size: 9px;
+  opacity: 0.6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 120px;
+}
+.mcp-change {
+  font-size: 9px;
+  font-weight: 600;
+  padding: 0 4px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.mcp-change.up {
+  color: #052;
+  background: var(--vscode-charts-green, #3fb950);
+}
+.mcp-change.down {
+  color: #fff;
+  background: var(--vscode-charts-red, #f14c4c);
+}
+.mcp-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.mcp-note {
+  font-size: 9px;
+  opacity: 0.7;
+}
+.mcp-interval {
+  font-size: 10px;
+  opacity: 0.85;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+.mcp-interval input {
+  width: 40px;
+  font-size: 10px;
+  padding: 1px 3px;
+  text-align: right;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.4));
+  border-radius: 3px;
+}
 
 /* --- バックグラウンドタスク --- */
 .bg-item {
@@ -715,6 +869,15 @@ h2.sec {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+.bg-title {
+  margin-left: 14px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--vscode-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .bg-preview {
   margin-left: 14px;
@@ -1038,8 +1201,106 @@ h2.sec {
   padding: 3px 6px;
   font-size: 11px;
   font-family: inherit;
+  box-sizing: border-box;
+  width: 100%;
   resize: vertical;
 }
+.todo-detail .td-note {
+  overflow-y: hidden; /* 自動で高さを伸ばすので内部スクロールは出さない */
+  min-height: 2.4em;
+  line-height: 1.4;
+}
+/* --- 表示トグル / 横断ビュー / score --- */
+.todo-view-toggle {
+  display: inline-flex;
+  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.35));
+  border-radius: 5px;
+  overflow: hidden;
+  margin-right: 8px;
+}
+.seg-btn {
+  background: transparent;
+  color: var(--vscode-foreground);
+  border: none;
+  padding: 1px 7px;
+  font-size: 10px;
+  cursor: pointer;
+  opacity: 0.7;
+}
+.seg-btn.active {
+  background: var(--vscode-button-background, #0e639c);
+  color: var(--vscode-button-foreground, #fff);
+  opacity: 1;
+}
+.mini-btn.danger {
+  color: var(--vscode-errorForeground, #f14c4c);
+  opacity: 0.85;
+}
+.mini-btn.danger:hover {
+  opacity: 1;
+}
+.consult-banner {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: var(--vscode-inputValidation-warningBackground, rgba(255, 190, 60, 0.14));
+  border: 1px solid var(--vscode-inputValidation-warningBorder, rgba(255, 190, 60, 0.5));
+  color: var(--vscode-foreground);
+  border-radius: 5px;
+  padding: 4px 8px;
+  font-size: 11px;
+  margin-bottom: 6px;
+  cursor: pointer;
+}
+.flat-divider {
+  font-size: 9px;
+  opacity: 0.5;
+  text-align: center;
+  margin: 6px 0 2px;
+}
+.todo-item.flat .todo-order {
+  flex: 0 0 auto;
+  min-width: 16px;
+  text-align: right;
+  font-size: 10px;
+  opacity: 0.55;
+  font-variant-numeric: tabular-nums;
+}
+.todo-projbadge {
+  flex: 0 0 auto;
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 9px;
+  opacity: 0.7;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: var(--vscode-badge-background, rgba(128, 128, 128, 0.28));
+}
+.score-badge {
+  flex: 0 0 auto;
+  min-width: 20px;
+  text-align: center;
+  font-size: 9px;
+  font-weight: 600;
+  padding: 0 4px;
+  border-radius: 6px;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+.score-badge.s-now { background: #e5484d; }
+.score-badge.s-high { background: #e08a2b; }
+.score-badge.s-mid { background: #c9a70b; color: #221; }
+.score-badge.s-low { background: #3fb950; color: #052; }
+.score-badge.s-hold { background: rgba(128,128,128,0.5); }
+.score-badge.s-ice { background: rgba(128,128,128,0.32); }
+.score-badge.unscored {
+  background: transparent;
+  border: 1px dashed var(--vscode-descriptionForeground, #888);
+  color: var(--vscode-descriptionForeground, #888);
+}
+
 .todo-detail .td-row {
   display: flex;
   gap: 10px;

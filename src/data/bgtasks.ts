@@ -19,7 +19,8 @@ export interface BgTask {
   project: string; // projスラッグ
   mtimeMs: number; // 最終出力時刻
   size: number;
-  first: string; // 出力の最初の行（何のタスクか）
+  title: string; // 起動時に記名した名前（1行目の "#TASK ..." マーカー）。無ければ ""
+  first: string; // 出力の最初の行（何のタスクか。マーカーは除く）
   last: string; // 出力の最後の行（今やってる内容・進捗）
 }
 
@@ -27,13 +28,43 @@ function clean(s: string): string {
   return s.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").trim();
 }
 
-/** 出力ファイルの先頭/末尾チャンクから最初と最後の非空行を読む。 */
-function firstLastLines(file: string, size: number): { first: string; last: string } {
+// 記名マーカー: 出力先頭付近の「#TASK <説明>」（: や全角： も許容）。
+// タスク起動時に本処理の前へ echo して、パネルの見出しにする規約。
+export const TASK_MARKER = /^#\s*TASK[:：\s]\s*(.+)$/i;
+
+/**
+ * 非空行の配列から、記名(title)＝最初の #TASK マーカー説明 と、
+ * first＝マーカーを除いた最初の非空行（実出力プレビュー）を取り出す純関数。
+ */
+export function extractHeadInfo(headLines: string[]): { title: string; first: string } {
+  let title = "";
+  let first = "";
+  for (const l of headLines) {
+    const m = l.match(TASK_MARKER);
+    if (m && !title) {
+      title = m[1].trim().slice(0, 100);
+      continue; // マーカー行はプレビューに出さない
+    }
+    if (!first) first = l.slice(0, 100);
+    if (title && first) break;
+  }
+  return { title, first };
+}
+
+/**
+ * 出力ファイルの先頭/末尾チャンクから、記名(title)・最初の非空行・最後の非空行を読む。
+ * title は先頭チャンク内で最初に見つかった #TASK マーカー。first はマーカーを除いた
+ * 最初の非空行（＝実出力のプレビュー）。
+ */
+function firstLastLines(
+  file: string,
+  size: number
+): { title: string; first: string; last: string } {
   let fd: number | null = null;
   try {
     fd = fs.openSync(file, "r");
     const len = Math.min(2048, size);
-    if (len <= 0) return { first: "", last: "" };
+    if (len <= 0) return { title: "", first: "", last: "" };
     // 先頭チャンク
     const head = Buffer.alloc(len);
     fs.readSync(fd, head, 0, len, 0);
@@ -42,12 +73,15 @@ function firstLastLines(file: string, size: number): { first: string; last: stri
     const tail = Buffer.alloc(len);
     fs.readSync(fd, tail, 0, len, Math.max(0, size - len));
     const tailLines = clean(tail.toString("utf8")).split(/\r?\n/).map(clean).filter((l) => l);
+
+    const { title, first } = extractHeadInfo(headLines);
     return {
-      first: headLines.length ? headLines[0].slice(0, 100) : "",
+      title,
+      first,
       last: tailLines.length ? tailLines[tailLines.length - 1].slice(0, 100) : "",
     };
   } catch {
-    return { first: "", last: "" };
+    return { title: "", first: "", last: "" };
   } finally {
     if (fd !== null) fs.closeSync(fd);
   }
@@ -94,6 +128,7 @@ export function collectBgTasks(activeWindowMs = 180000): BgTask[] {
               project: p.name,
               mtimeMs: st.mtimeMs,
               size: st.size,
+              title: fl.title,
               first: fl.first,
               last: fl.last,
             });

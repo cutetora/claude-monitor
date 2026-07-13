@@ -7,9 +7,11 @@
 //   node add-todo.mjs "タイトル" \
 //     [--project <cwdパス>] [--detail "詳細"] \
 //     [--due YYYY-MM-DD] [--priority high|med|low|none] \
-//     [--importance high|med|low|none]
+//     [--importance high|med|low|none] [--score 1-100]
 //   --project 省略時は process.cwd()（その時いるプロジェクト）を使う。
+//   --score は「本当の優先度」1–100（1=最優先・相談で振る値）。
 //   一覧表示: node add-todo.mjs --list
+//   編集: node add-todo.mjs set --match "<部分一致>" --score 1-100|null [--priority ...] ...
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -30,6 +32,11 @@ function save(todos) {
 function pri(v) {
   return PRI.includes(v) ? v : "none";
 }
+// score を 1–100 整数へ。範囲外/非数は undefined（未採点）
+function score(v) {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n >= 1 && n <= 100 ? n : undefined;
+}
 
 const argv = process.argv.slice(2);
 const BOOL = new Set(["list"]); // 値を取らないフラグ
@@ -48,7 +55,8 @@ if (opt.list || opt._[0] === "list") {
   for (const t of todos) {
     console.log(
       `${t.done ? "[x]" : "[ ]"} (${path.basename(String(t.project || "-"))}) ` +
-        `${t.title}  pri=${t.priority} imp=${t.importance || "none"}${t.due ? " due=" + t.due : ""}`
+        `${t.title}  pri=${t.priority} imp=${t.importance || "none"}` +
+        `${typeof t.score === "number" ? " score=" + t.score : " score=-"}${t.due ? " due=" + t.due : ""}`
     );
   }
   process.exit(0);
@@ -72,8 +80,22 @@ if (opt._[0] === "set") {
   if (opt.due !== undefined) target.due = opt.due === "null" ? null : opt.due;
   if (opt.title) target.title = opt.title;
   if (opt.detail !== undefined) target.detail = opt.detail;
+  if (opt.score !== undefined) {
+    if (opt.score === "null") {
+      delete target.score;
+      delete target.scoredAt;
+    } else {
+      const s = score(opt.score);
+      if (s !== undefined) {
+        target.score = s;
+        target.scoredAt = Date.now();
+      }
+    }
+  }
   save(todos);
-  console.log(`更新: "${target.title}" (pri=${target.priority} order=${target.order} done=${target.done})`);
+  console.log(
+    `更新: "${target.title}" (pri=${target.priority} score=${target.score ?? "-"} order=${target.order} done=${target.done})`
+  );
   process.exit(0);
 }
 
@@ -87,6 +109,7 @@ const project = opt.project || process.cwd();
 const orders = todos.filter((t) => t.project === project).map((t) => t.order || 0);
 const nextOrder = orders.length ? Math.max(...orders) + 1 : 0;
 
+const sc = score(opt.score);
 const todo = {
   id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
   project,
@@ -98,7 +121,10 @@ const todo = {
   due: opt.due || null,
   order: nextOrder,
   createdMs: Date.now(),
+  ...(sc !== undefined ? { score: sc, scoredAt: Date.now() } : {}),
 };
 todos.push(todo);
 save(todos);
-console.log(`追加: "${title}"  → ${project}  (pri=${todo.priority} imp=${todo.importance}${todo.due ? " due=" + todo.due : ""})`);
+console.log(
+  `追加: "${title}"  → ${project}  (pri=${todo.priority} score=${todo.score ?? "-"} imp=${todo.importance}${todo.due ? " due=" + todo.due : ""})`
+);
