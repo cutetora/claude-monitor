@@ -20,14 +20,26 @@ Claude Code の状態を **VSCode サイドバー**で監視する拡張機能�
 - **TODO** — プロジェクト別/横断トグル、優先度4段階＋**本当の優先度 score(1–100)**、期限は**色付きバッジ**（超過赤→余裕緑のグラデーション）、完了アーカイブ。**横断ビュー**は全プロジェクトを真の優先度順に一列＋**D&D並べ替え**（置いた位置＝優先度）＋先頭を「▶次にやる」強調。**相談ボタン**（自動＝WSJF / 手動＝比較質問で裁定）で Claude が対話整理して score を振る。**クリア**で全アクティブを一括アーカイブ。CLI(`tools/add-todo.mjs`)からも操作可
 - セクションは見出しドラッグで並べ替え／折りたたみ可
 
-## インストール（.vsix）
+## インストール
 
+### 推奨: GitHub Release から VSIX をダウンロード＆1コマンドインストール
+
+最新ビルドの `.vsix` は [GitHub Releases](https://github.com/cutetora/claude-monitor/releases) に置いてあります。
+
+**1 コマンド（URL 直指定）でインストール:**
 ```bash
-code --install-extension claude-monitor-<version>.vsix
+code --install-extension https://github.com/cutetora/claude-monitor/releases/download/v0.4.19/claude-monitor-0.4.19.vsix
 ```
-または VSCode の拡張パネル → `...` → 「VSIX からインストール」。
 
-インストール後、左のアクティビティバーに ⚡ アイコンが出る。
+**または、手動ダウンロード後:**
+```bash
+code --install-extension ./claude-monitor-0.4.19.vsix
+```
+
+**または VSCode UI から:**
+拡張パネル → `...` → 「VSIX からインストール」 → ダウンロード済みの `.vsix` を選択。
+
+インストール後、左のアクティビティバーに ⚡ アイコンが出ます。
 
 ## 有効化・前提（はじめに読む）
 
@@ -41,12 +53,24 @@ code --install-extension claude-monitor-<version>.vsix
 
 ## 開発
 
+### セットアップ＆ビルド
+
 ```bash
 npm i
 npm run build      # tsup で dist/extension.js を生成
-npx @vscode/vsce package --allow-missing-repository   # .vsix 作成
 ```
-VSCode でこのフォルダを開き **F5**（Run Extension）でも動作確認できる。
+
+### VSIX パッケージを作成
+
+```bash
+npx vsce package --no-dependencies
+```
+
+生成されたファイル例: `claude-monitor-0.4.19.vsix` → `code --install-extension ./claude-monitor-0.4.19.vsix` で即インストール可。
+
+### ローカル動作確認
+
+VSCode でこのフォルダを開き **F5**（Run Extension）で拡張を読み込んで動作確認できます。
 
 ## プライバシー
 
