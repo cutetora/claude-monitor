@@ -51,6 +51,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
   private wfStatus: Record<string, string> = {};
   private ctxFired = false;
   private lastPct5hForReset: number | null = null;
+  private notifiedDue = new Set<string>(); // 期限通知の重複防止（id:YYYY-MM-DD）
 
   constructor(private readonly extensionUri: vscode.Uri) {}
 
@@ -285,6 +286,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
       workflows,
       bgTasks,
       contextMax,
+      todos,
     });
 
     this.view.webview.postMessage({
@@ -319,6 +321,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
             notifyUsage: c.get<boolean>("notifyUsage", false),
             notifyTasks: c.get<boolean>("notifyTasks", false),
             notifyReset: c.get<boolean>("notifyReset", false),
+            notifyDue: c.get<boolean>("notifyDue", false),
             notifyTts: c.get<boolean>("notifyTts", false),
           };
         })(),
@@ -345,7 +348,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
 
   /** 通知トグルボタン: 対象設定を反転して保存。 */
   private async handleToggleNotify(key: string) {
-    const allowed = ["notifyUsage", "notifyTasks", "notifyReset", "notifyTts"];
+    const allowed = ["notifyUsage", "notifyTasks", "notifyReset", "notifyDue", "notifyTts"];
     if (!allowed.includes(key)) return;
     const cfg = vscode.workspace.getConfiguration("claudeMonitor");
     const cur = cfg.get<boolean>(key, false);
@@ -416,8 +419,29 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     workflows: WorkflowInfo[];
     bgTasks: BgTask[];
     contextMax: number;
+    todos: Todo[];
   }) {
     const cfg = vscode.workspace.getConfiguration("claudeMonitor");
+
+    // ④ 期限が近い/超過の未完了TODO（1つにつき1日1回）
+    if (cfg.get<boolean>("notifyDue", false)) {
+      const soon = cfg.get<number>("consultDueSoonDays", 3) || 3;
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const todayKey = today.toISOString().slice(0, 10);
+      for (const t of d.todos) {
+        if (t.done || !t.due) continue;
+        const due = new Date(t.due + "T00:00:00");
+        if (Number.isNaN(due.getTime())) continue;
+        const days = Math.round((due.getTime() - today.getTime()) / 86400000);
+        if (days > soon) continue; // まだ先
+        const key = t.id + ":" + todayKey;
+        if (this.notifiedDue.has(key)) continue;
+        this.notifiedDue.add(key);
+        const rel = days < 0 ? `${-days}日超過` : days === 0 ? "本日期限" : `あと${days}日`;
+        this.emitNotification(`期限 ${rel}: ${t.title}`, days <= 0);
+      }
+    }
 
     // ① 使用量アラート
     if (cfg.get<boolean>("notifyUsage", false) && d.usage) {
@@ -538,7 +562,12 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
       "アーカイブする"
     );
     if (pick !== "アーカイブする") return;
-    for (const t of todos) if (!t.done) t.done = true;
+    const nowMs = Date.now();
+    for (const t of todos)
+      if (!t.done) {
+        t.done = true;
+        t.doneAt = nowMs;
+      }
     try {
       saveTodos(dir, todos);
     } catch (e) {
@@ -916,17 +945,13 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
   <title>Claude Monitor</title>
 </head>
 <body>
-  <header>
-    <span class="title">⚡ Claude Monitor</span>
-    <button id="refresh" title="更新">⟳</button>
-  </header>
   <main id="sections">
   <section id="usage">
     <h2><span class="drag-handle" draggable="true" title="ドラッグで並べ替え">⠿</span> 使用量 <span id="plan-badge" class="plan-badge"></span></h2>
     <div class="usage-tools">
-      <button id="usage-real" class="mini-btn" title="実測: 使用量APIから本物の%を取得(初回は同意)。押すとON/OFF切替">実測</button>
       <button id="mode-compact" class="mini-btn" title="内訳を畳む簡易表示">簡易</button>
       <button id="mode-ultra" class="mini-btn" title="MAX/使用率/現ペースだけの超簡易">超簡易</button>
+      <button id="usage-real" class="mini-btn" title="実測: 使用量APIから本物の%を取得(初回は同意)。押すとON/OFF切替">実測</button>
       <button id="auto-calib" class="mini-btn" title="ログから上限を自動推定し直す(自動モードに戻す)">自動</button>
       <button id="calibrate" class="mini-btn" title="/usage の%とリセット時刻を入力して較正">較正</button>
     </div>
@@ -935,6 +960,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
       <button class="ntoggle" data-key="notifyUsage" title="使用量アラート（80/90%超）">使用量</button>
       <button class="ntoggle" data-key="notifyTasks" title="BG停滞 / ワークフロー完了・失敗">BG/WF</button>
       <button class="ntoggle" data-key="notifyReset" title="5hリセット / コンテキスト圧縮間近">リセット</button>
+      <button class="ntoggle" data-key="notifyDue" title="TODOの期限が近い/超過">期限</button>
       <button class="ntoggle" data-key="notifyTts" title="noaTTSで読み上げ">🔊TTS</button>
     </div>
     <div id="oauth-cta" class="oauth-cta hidden">

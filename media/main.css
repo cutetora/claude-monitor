@@ -581,7 +581,7 @@ h2.sec {
 .notify-tools {
   display: flex;
   align-items: center;
-  flex-wrap: nowrap; /* 既定で1行に収める */
+  flex-wrap: wrap; /* 5個に増えたので入り切らなければ折り返す(見切れ防止) */
   gap: 3px;
   margin-bottom: 8px;
   font-size: 11px;
@@ -1439,4 +1439,13 @@ footer {
   font-size: 10px;
   opacity: 0.5;
   border-top: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.2));
+}
+.foot-ver {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.foot-time {
+  opacity: 0.8;
+  margin-top: 1px;
 }

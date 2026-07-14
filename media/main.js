@@ -45,9 +45,10 @@
   let todoEditing = false; // TODO入力にフォーカス中は再描画を抑止
   let lastTodos = [], lastCurrentProject = "", lastTodoFlatIds = [];
 
-  document.getElementById("refresh").addEventListener("click", () => {
-    vscode.postMessage({ type: "refresh" });
-  });
+  const refreshBtn = document.getElementById("refresh");
+  if (refreshBtn) {
+    refreshBtn.addEventListener("click", () => vscode.postMessage({ type: "refresh" }));
+  }
 
   const calBtn = document.getElementById("calibrate");
   if (calBtn) {
@@ -643,8 +644,8 @@
       usageBody.innerHTML =
         `<div class="ultra-rate">レート ${fmtTokens(rate)}/時（実効）</div>` +
         cx +
-        resetBarHtml(reset5hRemaining(u, resets)) + // 詳細/簡易と同じ「リセット→使用量」順に統一
         ultraLine("5h", u.window5h.effective, limits.limit5h, 5, rate, limits.realPct5h) +
+        resetBarHtml(reset5hRemaining(u, resets)) + // 使用量→リセット の順
         ultraLine("週", u.weekly.effective, limits.limitWeekly, 7 * 24, rate, limits.realPctWeekly) +
         scopedWeeklyHtml(limits.weeklyScoped);
       applyBarWidths(usageBody);
@@ -686,9 +687,11 @@
       rateLine +
       ctxBlock +
       bucketBlock("5時間窓", u.window5h, {
-        extra: resetBarHtml(reset5hRemaining(u, resets)),
         cost: cost.window5h,
-        gauge: gauge(u.window5h.effective, limits.limit5h, 5, rate, limits.src5h || (limits.auto5h ? "auto" : "manual"), limits.realPct5h),
+        // 使用量ゲージ→リセットバー の順(使用量が上)
+        gauge:
+          gauge(u.window5h.effective, limits.limit5h, 5, rate, limits.src5h || (limits.auto5h ? "auto" : "manual"), limits.realPct5h) +
+          resetBarHtml(reset5hRemaining(u, resets)),
       }) +
       bucketBlock("週間 (直近7日)", u.weekly, {
         sub: (function () {
@@ -960,6 +963,7 @@
       // プロジェクト別: 従来どおり1行（グループ見出しがプロジェクトを担う）
       item.innerHTML = grip + checkBtn + caretBtn + titleSpan + priSpan + dueSpan;
     }
+    if (t.done && t.doneAt) item.title = "完了: " + new Date(t.doneAt).toLocaleString();
     item.querySelector(".todo-check").addEventListener("click", () =>
       vscode.postMessage({ type: "todoSet", id: t.id, patch: { done: !t.done } })
     );
@@ -1056,6 +1060,9 @@
       `<label>優先度 <select class="td-pri">` +
       PRI_ORDER.map((p) => `<option value="${p}"${p === t.priority ? " selected" : ""}>${PRI_LABEL[p]}</option>`).join("") +
       `</select></label>` +
+      `<label title="重要性(本質的な重み)。同着タイブレークに使う">重要度 <select class="td-imp">` +
+      PRI_ORDER.map((p) => `<option value="${p}"${p === t.importance ? " selected" : ""}>${PRI_LABEL[p]}</option>`).join("") +
+      `</select></label>` +
       `<label>期限 <input class="td-due" type="date" value="${t.due ? esc(t.due) : ""}" /></label>` +
       `</div>` +
       `<div class="td-actions">` +
@@ -1069,6 +1076,7 @@
     note.addEventListener("change", (e) => send({ detail: e.target.value }));
     note.addEventListener("input", () => autoGrowTextarea(note)); // 打つ端から高さを伸ばす
     d.querySelector(".td-pri").addEventListener("change", (e) => send({ priority: e.target.value }));
+    d.querySelector(".td-imp").addEventListener("change", (e) => send({ importance: e.target.value }));
     d.querySelector(".td-due").addEventListener("change", (e) => send({ due: e.target.value || null }));
     d.querySelector(".td-up").addEventListener("click", () => vscode.postMessage({ type: "todoMove", id: t.id, dir: -1 }));
     d.querySelector(".td-down").addEventListener("click", () => vscode.postMessage({ type: "todoMove", id: t.id, dir: 1 }));
@@ -1283,10 +1291,17 @@
       render(workflows || []);
       const d = new Date(generatedAt);
       const hm = d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0");
-      const parts = ["更新 " + hm];
-      if (ccVersion) parts.push("C Code v" + ccVersion);
-      if (extVersion) parts.push("C Monitor v" + extVersion);
-      statusEl.textContent = error ? "エラー: " + error : parts.join(" ・ ");
+      if (error) {
+        statusEl.textContent = "エラー: " + error;
+      } else {
+        // 2行: 1行目=バージョン(Claude Code / Claude Monitor) / 2行目=更新時刻
+        const vers = [];
+        if (ccVersion) vers.push("Claude Code v" + ccVersion);
+        if (extVersion) vers.push("Claude Monitor v" + extVersion);
+        statusEl.innerHTML =
+          (vers.length ? `<div class="foot-ver">${esc(vers.join(" ・ "))}</div>` : "") +
+          `<div class="foot-time">更新 ${esc(hm)}</div>`;
+      }
     }
   });
 

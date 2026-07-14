@@ -22,6 +22,7 @@ export interface Todo {
   createdMs: number;
   score?: number; // 本当の優先度 1–100（1=最優先）。未設定=未採点
   scoredAt?: number; // 採点時刻(ms)。相談の鮮度表示・任意
+  doneAt?: number; // 完了(アーカイブ)にした時刻(ms)。未完了なら無し
 }
 
 interface TodoFile {
@@ -76,6 +77,7 @@ function normalize(t: Partial<Todo>): Todo {
     out.score = s;
     if (typeof t.scoredAt === "number") out.scoredAt = t.scoredAt;
   }
+  if (out.done && typeof t.doneAt === "number") out.doneAt = t.doneAt;
   return out;
 }
 
@@ -119,7 +121,14 @@ export function patchTodo(
   if (!t) return todos;
   if (typeof patch.title === "string") t.title = patch.title;
   if (typeof patch.detail === "string") t.detail = patch.detail;
-  if (typeof patch.done === "boolean") t.done = patch.done;
+  if (typeof patch.done === "boolean") {
+    t.done = patch.done;
+    if (patch.done) {
+      if (!t.doneAt) t.doneAt = Date.now(); // 完了時刻を記録
+    } else {
+      delete t.doneAt; // 未完了に戻したら消す
+    }
+  }
   if (patch.priority) t.priority = pri(patch.priority);
   if (patch.importance) t.importance = pri(patch.importance);
   if (patch.due !== undefined) t.due = patch.due ? String(patch.due) : null;
