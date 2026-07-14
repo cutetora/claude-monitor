@@ -581,36 +581,34 @@ h2.sec {
 .notify-tools {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
+  flex-wrap: nowrap; /* 既定で1行に収める */
+  gap: 3px;
   margin-bottom: 8px;
   font-size: 11px;
 }
 .notify-label {
+  flex: 0 0 auto;
   opacity: 0.7;
 }
 .ntoggle {
+  flex: 0 1 auto;
+  min-width: 0;
   background: transparent;
   color: var(--vscode-foreground);
   border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.4));
   border-radius: 10px;
-  padding: 0 8px;
+  padding: 0 6px;
   font-size: 10px;
   line-height: 16px;
+  white-space: nowrap;
   cursor: pointer;
   opacity: 0.6;
-}
-.ntoggle::before {
-  content: "○ ";
 }
 .ntoggle.active {
   background: var(--vscode-button-background, #0e639c);
   color: var(--vscode-button-foreground, #fff);
   border-color: transparent;
   opacity: 1;
-}
-.ntoggle.active::before {
-  content: "● ";
 }
 .oauth-cta {
   display: flex;
@@ -778,15 +776,21 @@ h2.sec {
 }
 .mcp-name {
   flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .mcp-tp {
+  flex: 0 0 auto;
   font-size: 9px;
   opacity: 0.5;
 }
 .mcp-tag {
+  flex: 0 0 auto;
+  min-width: 3em;
+  text-align: right;
+  margin-left: auto; /* 常に最右へ寄せて状態列を縦に揃える */
   font-size: 9px;
   color: var(--vscode-charts-yellow, #d7a942);
 }
@@ -984,11 +988,30 @@ h2.sec {
 /* --- TODO --- */
 .todo-add {
   display: flex;
+  flex-wrap: wrap; /* 狭い幅ではボタンを次行へ折り返す(見切れ防止) */
   gap: 6px;
   margin-bottom: 8px;
 }
+.todo-add .mini-btn {
+  flex: 0 0 auto;
+  margin-left: 0; /* 既定の margin-left を消して gap で間隔を統一 */
+  white-space: nowrap; /* ボタン文字は折り返さない */
+}
+/* 相談/手動は専用の2行目に、等幅で並べる */
+.todo-actions {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.todo-actions .mini-btn {
+  flex: 1 1 0; /* 2ボタンを等幅で行いっぱいに */
+  margin-left: 0;
+  white-space: nowrap;
+  text-align: center;
+}
 #todo-input {
-  flex: 1 1 auto;
+  flex: 1 1 120px; /* 縮んでよいが最低120pxは確保→ボタンが折り返す */
+  min-width: 110px;
   background: var(--vscode-input-background);
   color: var(--vscode-input-foreground);
   border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.3));
@@ -1076,8 +1099,9 @@ h2.sec {
   opacity: 0.8;
   margin-bottom: 6px;
   display: flex;
+  flex-wrap: wrap; /* 入り切らなければ折り返す(保険) */
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 .todo-tools select {
   background: var(--vscode-input-background);
@@ -1085,6 +1109,11 @@ h2.sec {
   border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.3));
   border-radius: 4px;
   font-size: 10px;
+}
+.todo-tools .mini-btn {
+  flex: 0 0 auto;
+  margin-left: 0;
+  white-space: nowrap;
 }
 
 /* TODOカードのドラッグ（行全体が掴める。グリップは目印で大きめ） */
@@ -1115,6 +1144,56 @@ h2.sec {
   padding: 2px 2px;
   font-size: 11px;
 }
+/* 横断ビューは2段組: 1段目=タイトル(全幅) / 2段目=メタ情報 */
+.todo-item.flat {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+.todo-line1 {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+/* やる順(連番)。score バッジと混同しないよう左端に控えめな数字で置く(バッジ化しない) */
+.todo-rank {
+  flex: 0 0 auto;
+  min-width: 1.4em;
+  text-align: right;
+  font-size: 10px;
+  opacity: 0.45;
+  font-variant-numeric: tabular-nums;
+}
+/* #1=「次にやる」の強調: 左アクセントバー＋太字＋▶。色は緊急度(赤緑)と別系統の青。 */
+.todo-item.flat.next {
+  border-left: 2px solid var(--vscode-focusBorder, #4d9bd6);
+  padding-left: 4px;
+}
+.todo-item.flat.next .todo-rank {
+  opacity: 1;
+  font-weight: 700;
+  color: var(--vscode-foreground);
+}
+.todo-item.flat.next .todo-rank::before {
+  content: "▶";
+  color: var(--vscode-focusBorder, #4d9bd6);
+  font-size: 8px;
+  margin-right: 2px;
+}
+.todo-item.flat.next .todo-title {
+  font-weight: 600;
+}
+.todo-line2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 22px; /* caret の下にメタを字下げ */
+}
+/* 2段目では score/プロジェクト/優先度/期限を左に1塊でまとめる(右端に飛ばさない) */
+.todo-line2 .todo-pri {
+  margin-left: 0;
+}
 .todo-item:hover {
   background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.08));
   border-radius: 4px;
@@ -1134,6 +1213,7 @@ h2.sec {
 }
 .todo-title {
   flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1144,6 +1224,11 @@ h2.sec {
   opacity: 0.5;
 }
 .todo-pri {
+  flex: 0 0 auto;
+  margin-left: auto; /* 優先度・期限を右の固定列へ寄せて縦に揃える */
+  min-width: 1.5em;
+  text-align: center;
+  box-sizing: border-box;
   font-size: 9px;
   padding: 0 5px;
   border-radius: 7px;
@@ -1180,11 +1265,22 @@ h2.sec {
 .todo-imp.imp-low {
   color: var(--vscode-charts-blue, #519aba);
 }
+/* 期限は色付き日付バッジ(超過=赤→近い=橙/黄→余裕=緑のグラデーション) */
 .todo-due {
+  flex: 0 0 auto;
   font-size: 9px;
-  opacity: 0.7;
+  padding: 0 5px;
+  border-radius: 6px;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  background: var(--vscode-badge-background, rgba(128, 128, 128, 0.28));
+  color: var(--vscode-badge-foreground, inherit);
 }
+.due-over { background: #c0392b; color: #fff; }
+.due-now  { background: #e5484d; color: #fff; }
+.due-soon { background: #e08a2b; color: #fff; }
+.due-week { background: #c9a70b; color: #221; }
+.due-ok   { background: #3fb950; color: #052; }
 
 .todo-detail {
   display: flex;
@@ -1213,17 +1309,21 @@ h2.sec {
 /* --- 表示トグル / 横断ビュー / score --- */
 .todo-view-toggle {
   display: inline-flex;
+  align-items: stretch;
+  flex: 0 0 auto; /* 縮ませない(縦伸び防止) */
   border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.35));
   border-radius: 5px;
   overflow: hidden;
-  margin-right: 8px;
+  margin-right: 4px;
 }
 .seg-btn {
   background: transparent;
   color: var(--vscode-foreground);
   border: none;
-  padding: 1px 7px;
+  padding: 2px 8px;
   font-size: 10px;
+  line-height: 1.4;
+  white-space: nowrap; /* 「プロジェクト別」を1行に固定(縦伸び・文字折り返し防止) */
   cursor: pointer;
   opacity: 0.7;
 }
@@ -1267,8 +1367,8 @@ h2.sec {
   font-variant-numeric: tabular-nums;
 }
 .todo-projbadge {
-  flex: 0 0 auto;
-  max-width: 90px;
+  flex: 0 1 auto;
+  max-width: 140px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

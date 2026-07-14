@@ -73,6 +73,10 @@
       vscode.postMessage({ type: "enableOAuthUsage" });
     });
   }
+  const realBtn = document.getElementById("usage-real");
+  if (realBtn) {
+    realBtn.addEventListener("click", () => vscode.postMessage({ type: "toggleOAuthUsage" }));
+  }
   const mcpIntervalInput = document.getElementById("mcp-interval");
   if (mcpIntervalInput) {
     // change(確定=Enter/blur)時に保存。入力途中の毎キーでは送らない。
@@ -639,8 +643,8 @@
       usageBody.innerHTML =
         `<div class="ultra-rate">レート ${fmtTokens(rate)}/時（実効）</div>` +
         cx +
+        resetBarHtml(reset5hRemaining(u, resets)) + // 詳細/簡易と同じ「リセット→使用量」順に統一
         ultraLine("5h", u.window5h.effective, limits.limit5h, 5, rate, limits.realPct5h) +
-        resetBarHtml(reset5hRemaining(u, resets)) +
         ultraLine("週", u.weekly.effective, limits.limitWeekly, 7 * 24, rate, limits.realPctWeekly) +
         scopedWeeklyHtml(limits.weeklyScoped);
       applyBarWidths(usageBody);
@@ -812,12 +816,13 @@
       const row = document.createElement("div");
       row.className = "mcp-item mcp-" + d.cls;
       row.title = s.transport + " · " + s.target + (d.detail ? "\n" + d.detail : "");
+      // 並び: dot | name(flex) | change | detail/transport | tag(最右・固定列で揃える)
       row.innerHTML =
         `<span class="mcp-dot ${d.cls}">${d.sym}</span>` +
         `<span class="mcp-name">${esc(s.name)}</span>` +
-        `<span class="mcp-tag ${d.cls}">${esc(d.tag)}</span>` +
         mcpChangeHtml(changes[s.name]) +
-        (d.detail && d.cls !== "unknown" ? `<span class="mcp-detail">${esc(String(d.detail).slice(0, 40))}</span>` : `<span class="mcp-tp">${esc(s.transport)}</span>`);
+        (d.detail && d.cls !== "unknown" ? `<span class="mcp-detail">${esc(String(d.detail).slice(0, 40))}</span>` : `<span class="mcp-tp">${esc(s.transport)}</span>`) +
+        `<span class="mcp-tag ${d.cls}">${esc(d.tag)}</span>`;
       mcpList.appendChild(row);
     }
   }
@@ -870,30 +875,91 @@
     if (t.score == null) return `<span class="score-badge unscored" title="未採点（相談で整理）">未</span>`;
     return `<span class="score-badge ${scoreBandClass(t.score)}" title="本当の優先度(1=最優先)">${t.score}</span>`;
   }
+  // 横断ビューのD&D: 新しい並び順を送る。拡張側で「割り込み＋後ろをずらす」再採点。
+  function attachFlatDnd(container) {
+    container.addEventListener("dragover", (e) => {
+      if (dragKind === "todo") e.preventDefault();
+    });
+    container.addEventListener("drop", (e) => {
+      if (dragKind !== "todo" || !draggedTodoId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const byId = {};
+      for (const t of lastTodos) byId[t.id] = t;
+      const order = (lastTodoFlatIds || []).filter((id) => id !== draggedTodoId && byId[id]);
+      const overWrap = e.target.closest(".todo-row-wrap");
+      let at = order.length;
+      if (overWrap && overWrap.dataset.id && overWrap.dataset.id !== draggedTodoId) {
+        const idx = order.indexOf(overWrap.dataset.id);
+        const r = overWrap.getBoundingClientRect();
+        const after = e.clientY > r.top + r.height / 2;
+        at = idx < 0 ? order.length : after ? idx + 1 : idx;
+      }
+      order.splice(at, 0, draggedTodoId); // 挿入後の新しい横断順
+      vscode.postMessage({ type: "reorderFlat", orderedIds: order, draggedId: draggedTodoId });
+    });
+  }
+  // 期限までの日数（負=超過）。null=期限なし/不正
+  function dueDaysLeft(due) {
+    if (!due) return null;
+    const d = new Date(due + "T00:00:00");
+    if (isNaN(d.getTime())) return null;
+    const n = new Date();
+    const today = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+    return Math.round((d.getTime() - today.getTime()) / 86400000);
+  }
+  // 期限を色付き日付バッジに（超過=赤→近い=橙/黄→余裕=緑のグラデーション）
+  function dueBadge(t) {
+    if (!t.due) return "";
+    const days = dueDaysLeft(t.due);
+    if (days == null) return `<span class="todo-due due-badge" title="期限">${esc(t.due)}</span>`;
+    let cls, rel;
+    if (days < 0) { cls = "due-over"; rel = -days + "日超過"; }
+    else if (days === 0) { cls = "due-now"; rel = "今日"; }
+    else if (days === 1) { cls = "due-now"; rel = "明日"; }
+    else if (days <= 3) { cls = "due-soon"; rel = "あと" + days + "日"; }
+    else if (days <= 7) { cls = "due-week"; rel = "あと" + days + "日"; }
+    else { cls = "due-ok"; rel = "あと" + days + "日"; }
+    return `<span class="todo-due due-badge ${cls}" title="期限 ${esc(t.due)}（${rel}）">${esc(t.due)}</span>`;
+  }
 
   function todoRow(t, opts) {
     opts = opts || {};
     const flat = !!opts.flat;
-    const draggable = sortMode === "manual" && !flat; // 横断ビューは計算順なのでD&D無効
+    // 横断ビューは常にD&D可(=優先度の割り込み)。プロジェクト別は手動ソート時のみ。
+    const draggable = flat ? true : sortMode === "manual";
     const expanded = !!expandedTodos[t.id];
     const item = document.createElement("div");
-    item.className = "todo-item" + (t.done ? " done" : "") + (flat ? " flat" : "");
+    // 横断ビューの先頭(やる順1)を「次にやる」として強調
+    const isNext = flat && (opts.index ?? -1) === 0 && !t.done;
+    item.className =
+      "todo-item" + (t.done ? " done" : "") + (flat ? " flat" : "") + (isNext ? " next" : "");
     const grip = draggable
       ? `<span class="todo-grip" title="ドラッグで並べ替え">⠿</span>`
       : "";
-    const flatHead = flat
-      ? `<span class="todo-order">${(opts.index ?? 0) + 1}</span>` +
-        scoreBadge(t) +
-        `<span class="todo-projbadge" title="${esc(t.project)}">${esc(baseName(t.project))}</span>`
-      : "";
-    item.innerHTML =
-      grip +
-      flatHead +
-      `<button class="todo-check" title="完了切替">${t.done ? "☑" : "☐"}</button>` +
-      `<button class="todo-caret" title="詳細">${expanded ? "▾" : "▸"}</button>` +
-      `<span class="todo-title">${esc(t.title)}</span>` +
-      `<span class="todo-pri pri-${t.priority}" title="優先度(クリックで変更)">${PRI_LABEL[t.priority]}</span>` +
-      (t.due ? `<span class="todo-due">${esc(t.due)}</span>` : "");
+    const checkBtn = `<button class="todo-check" title="完了切替">${t.done ? "☑" : "☐"}</button>`;
+    const caretBtn = `<button class="todo-caret" title="詳細">${expanded ? "▾" : "▸"}</button>`;
+    const titleSpan = `<span class="todo-title">${esc(t.title)}</span>`;
+    const priSpan = `<span class="todo-pri pri-${t.priority}" title="優先度(クリックで変更)">${PRI_LABEL[t.priority]}</span>`;
+    const dueSpan = dueBadge(t);
+    if (flat) {
+      // 横断: 1段目=やる順＋タイトル / 2段目=score・プロジェクト・優先度・期限
+      // やる順(連番) は score(絶対優先度・飛び飛び) とは別物なので、左端に控えめに置く
+      item.innerHTML =
+        `<div class="todo-line1">` +
+          `<span class="todo-rank" title="やる順(上から実行する順番)">${(opts.index ?? 0) + 1}</span>` +
+          `${grip}${checkBtn}${caretBtn}${titleSpan}` +
+        `</div>` +
+        `<div class="todo-line2">` +
+          scoreBadge(t) +
+          `<span class="todo-projbadge" title="${esc(t.project)}">${esc(baseName(t.project))}</span>` +
+          priSpan +
+          dueSpan +
+        `</div>`;
+    } else {
+      // プロジェクト別: 従来どおり1行（グループ見出しがプロジェクトを担う）
+      item.innerHTML = grip + checkBtn + caretBtn + titleSpan + priSpan + dueSpan;
+    }
     item.querySelector(".todo-check").addEventListener("click", () =>
       vscode.postMessage({ type: "todoSet", id: t.id, patch: { done: !t.done } })
     );
@@ -929,6 +995,10 @@
         draggedTodoId = null;
         item.classList.remove("dragging");
       });
+      // タイトル/チェック/優先度バッジは掴む対象から外す(クリック操作を優先)
+      item.querySelectorAll(".todo-title, .todo-check, .todo-pri").forEach((el) =>
+        el.setAttribute("draggable", "false")
+      );
     }
 
     const wrap = document.createElement("div");
@@ -1051,17 +1121,22 @@
       banner.addEventListener("click", () => vscode.postMessage({ type: "consultTodos" }));
       todoGroups.appendChild(banner);
     }
+    // 毎レンダー新規の wrap に付ける(リスナー多重登録を防ぐ)＋D&Dで割り込みscore
+    const flatWrap = document.createElement("div");
+    flatWrap.className = "todo-flat-wrap";
     let dividerDone = false;
     ordered.forEach((t, i) => {
       if (!dividerDone && t.score == null) {
         const div = document.createElement("div");
         div.className = "flat-divider";
         div.textContent = "── 未採点 ──";
-        todoGroups.appendChild(div);
+        flatWrap.appendChild(div);
         dividerDone = true;
       }
-      todoGroups.appendChild(todoRow(t, { flat: true, index: i }));
+      flatWrap.appendChild(todoRow(t, { flat: true, index: i }));
     });
+    attachFlatDnd(flatWrap);
+    todoGroups.appendChild(flatWrap);
     // 展開中の詳細メモを全高表示
     todoGroups.querySelectorAll(".td-note").forEach(autoGrowTextarea);
   }
@@ -1173,7 +1248,7 @@
   window.addEventListener("message", (event) => {
     const msg = event.data;
     if (msg.type === "data") {
-      const { workflows, usage, mcp, mcpProbe, mcpProbing, mcpProbeAtMs, mcpProbeIntervalMin, mcpChange, cost, monthly, planMonthlyUsd, planTaxIncluded, usdJpy, oauthUsageOn, notifyFlags, contextMax, recentProjects, todos, todoFlatIds, todoDefaultView, currentProject, plan, bgTasks, limits, resets, error, generatedAt } = msg.payload;
+      const { workflows, usage, mcp, mcpProbe, mcpProbing, mcpProbeAtMs, mcpProbeIntervalMin, mcpChange, cost, monthly, planMonthlyUsd, planTaxIncluded, usdJpy, oauthUsageOn, notifyFlags, contextMax, recentProjects, todos, todoFlatIds, todoDefaultView, currentProject, plan, bgTasks, limits, resets, error, ccVersion, extVersion, generatedAt } = msg.payload;
       lastContextMax = contextMax || 1000000;
       lastTodoFlatIds = todoFlatIds || [];
       if (todoView === null) todoView = todoDefaultView || "byProject"; // 初回は既定を採用
@@ -1186,9 +1261,11 @@
       lastMonthlyCost = cost ? cost.monthly : null;
       lastUsdJpy = usdJpy || null;
       renderUsage(usage, limits, cost, resets, monthly);
-      // OAuth実測が未有効の時だけ「実測を有効化」導線を出す
+      // OAuth実測が未有効の時だけ「実測を有効化」導線を出す＋実測ボタンの状態
       const oauthCta = document.getElementById("oauth-cta");
       if (oauthCta) oauthCta.classList.toggle("hidden", !!oauthUsageOn);
+      const realBtnEl = document.getElementById("usage-real");
+      if (realBtnEl) realBtnEl.classList.toggle("active", !!oauthUsageOn);
       // 通知トグルの ON/OFF 表示を反映
       if (notifyFlags) {
         document.querySelectorAll(".ntoggle").forEach((b) => {
@@ -1204,11 +1281,12 @@
       renderProjects(recentProjects);
       renderTodos(todos, currentProject);
       render(workflows || []);
-      const t = new Date(generatedAt).toLocaleTimeString();
-      const running = (workflows || []).filter((w) => w.status === "running").length;
-      statusEl.textContent = error
-        ? "エラー: " + error
-        : "更新 " + t + " ・ 実行中 " + running + " / 全 " + (workflows ? workflows.length : 0);
+      const d = new Date(generatedAt);
+      const hm = d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0");
+      const parts = ["更新 " + hm];
+      if (ccVersion) parts.push("C Code v" + ccVersion);
+      if (extVersion) parts.push("C Monitor v" + extVersion);
+      statusEl.textContent = error ? "エラー: " + error : parts.join(" ・ ");
     }
   });
 

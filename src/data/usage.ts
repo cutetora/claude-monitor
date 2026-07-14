@@ -42,6 +42,7 @@ export interface UsageSummary {
   ratePerHour: number; // 直近1時間の実効トークン = effective tokens/h
   oldestInWindowMs: number | null; // 5h窓内の最古エントリ（リセット目安に使う）
   oldestWeeklyMs: number | null; // 7d窓内の最古エントリ（週間リセット目安）
+  ccVersion: string | null; // 最新ログ行の Claude Code バージョン
   generatedAt: number;
 }
 
@@ -104,6 +105,8 @@ export function collectUsage(claudeDir: string): UsageSummary {
   let context: ContextInfo | null = null;
   let oldestInWindowMs: number | null = null;
   let oldestWeeklyMs: number | null = null;
+  let ccVersion: string | null = null;
+  let ccVersionMs = 0;
 
   // 直近7日に更新された *.jsonl だけを対象にする
   const files: string[] = [];
@@ -121,6 +124,7 @@ export function collectUsage(claudeDir: string): UsageSummary {
       ratePerHour: 0,
       oldestInWindowMs,
       oldestWeeklyMs,
+      ccVersion,
       generatedAt: now,
     };
   }
@@ -157,6 +161,7 @@ export function collectUsage(claudeDir: string): UsageSummary {
       if (raw.indexOf('"usage"') === -1) continue;
       let obj: {
         timestamp?: string;
+        version?: string;
         message?: { model?: string; usage?: RawUsage };
       };
       try {
@@ -169,6 +174,11 @@ export function collectUsage(claudeDir: string): UsageSummary {
       const t = Date.parse(obj.timestamp);
       if (Number.isNaN(t) || t < win7d) continue;
       const model = obj.message?.model || "unknown";
+      // 最新行の Claude Code バージョンを拾う
+      if (t > ccVersionMs && typeof obj.version === "string") {
+        ccVersionMs = t;
+        ccVersion = obj.version;
+      }
 
       addLine(weekly, model, u);
       const eff =
@@ -205,6 +215,7 @@ export function collectUsage(claudeDir: string): UsageSummary {
     ratePerHour: last1h.effective,
     oldestInWindowMs,
     oldestWeeklyMs,
+    ccVersion,
     generatedAt: now,
   };
 }

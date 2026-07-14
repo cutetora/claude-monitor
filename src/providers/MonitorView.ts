@@ -146,9 +146,16 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
       else if (msg?.type === "probeMcp") this.handleProbeMcp();
       else if (msg?.type === "setMcpInterval") this.handleSetMcpInterval(msg.value);
       else if (msg?.type === "enableOAuthUsage") this.handleEnableOAuthUsage();
+      else if (msg?.type === "toggleOAuthUsage") this.handleToggleOAuthUsage();
       else if (msg?.type === "consultTodos") this.handleConsultTodos("auto");
       else if (msg?.type === "consultTodosManual") this.handleConsultTodos("manual");
       else if (msg?.type === "clearTodos") this.handleClearTodos();
+      else if (
+        msg?.type === "reorderFlat" &&
+        Array.isArray(msg.orderedIds) &&
+        typeof msg.draggedId === "string"
+      )
+        this.handleReorderFlat(msg.orderedIds as string[], msg.draggedId as string);
       else if (msg?.type === "toggleNotify" && typeof msg.key === "string") this.handleToggleNotify(msg.key);
       else if (msg?.type === "openProject" && typeof msg.path === "string") {
         const uri = vscode.Uri.file(msg.path);
@@ -329,6 +336,8 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
         limits,
         resets,
         error,
+        ccVersion: usage?.ccVersion ?? null,
+        extVersion: vscode.extensions.getExtension("cutetora.claude-monitor")?.packageJSON?.version ?? null,
         generatedAt: Date.now(),
       },
     });
@@ -465,6 +474,50 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     }
   }
 
+  /**
+   * 横断ビューのD&D並べ替え。新しい順(orderedIds)に沿って score を再割り当てする。
+   * 割り込んだ項目(draggedId)は前の項目+1に置き、順序が崩れる後続だけを後ろへずらす
+   * （既存scoreはできるだけ温存・未採点は末尾のまま据え置き）。
+   */
+  private handleReorderFlat(orderedIds: string[], draggedId: string) {
+    const dir = resolveClaudeDir();
+    let todos: Todo[];
+    try {
+      todos = loadTodos(dir);
+    } catch {
+      return;
+    }
+    const byId: Record<string, Todo> = {};
+    for (const t of todos) byId[t.id] = t;
+    const dragged = byId[draggedId];
+    if (dragged) {
+      delete dragged.score; // ドラッグ項目は新位置の値を採るため一旦リセット
+      delete dragged.scoredAt;
+    }
+    let prev = 0;
+    const now = Date.now();
+    for (const id of orderedIds) {
+      const t = byId[id];
+      if (!t) continue;
+      // 未採点(ドラッグ項目以外)は末尾に据え置き＝スコア付与しない
+      if (id !== draggedId && t.score == null) continue;
+      let s = id === draggedId ? prev + 1 : (t.score as number) <= prev ? prev + 1 : (t.score as number);
+      if (s > 100) s = 100;
+      t.score = s;
+      t.scoredAt = now;
+      prev = s;
+    }
+    try {
+      saveTodos(dir, todos);
+    } catch (e) {
+      vscode.window.showErrorMessage(
+        "Claude Monitor: 並べ替えの保存に失敗 — " + (e instanceof Error ? e.message : String(e))
+      );
+      return;
+    }
+    this.refresh();
+  }
+
   /** 「クリア」ボタン: アクティブなTODOを全てアーカイブ(完了)へ移動する（確認付き）。 */
   private async handleClearTodos() {
     const dir = resolveClaudeDir();
@@ -559,6 +612,19 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
       } catch {
         /* コピー失敗は致命的でない */
       }
+    }
+  }
+
+  /** 「実測」ボタン: ONなら即OFF、OFFなら同意ダイアログ経由でON。 */
+  private async handleToggleOAuthUsage() {
+    const cfg = vscode.workspace.getConfiguration("claudeMonitor");
+    if (cfg.get<boolean>("useOAuthUsage", false)) {
+      await cfg.update("useOAuthUsage", false, vscode.ConfigurationTarget.Global);
+      this.realUsage = undefined;
+      this.realAtMs = 0;
+      this.refresh();
+    } else {
+      await this.handleEnableOAuthUsage(); // 同意→ON
     }
   }
 
@@ -858,6 +924,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
   <section id="usage">
     <h2><span class="drag-handle" draggable="true" title="ドラッグで並べ替え">⠿</span> 使用量 <span id="plan-badge" class="plan-badge"></span></h2>
     <div class="usage-tools">
+      <button id="usage-real" class="mini-btn" title="実測: 使用量APIから本物の%を取得(初回は同意)。押すとON/OFF切替">実測</button>
       <button id="mode-compact" class="mini-btn" title="内訳を畳む簡易表示">簡易</button>
       <button id="mode-ultra" class="mini-btn" title="MAX/使用率/現ペースだけの超簡易">超簡易</button>
       <button id="auto-calib" class="mini-btn" title="ログから上限を自動推定し直す(自動モードに戻す)">自動</button>
@@ -868,7 +935,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
       <button class="ntoggle" data-key="notifyUsage" title="使用量アラート（80/90%超）">使用量</button>
       <button class="ntoggle" data-key="notifyTasks" title="BG停滞 / ワークフロー完了・失敗">BG/WF</button>
       <button class="ntoggle" data-key="notifyReset" title="5hリセット / コンテキスト圧縮間近">リセット</button>
-      <button class="ntoggle" data-key="notifyTts" title="noaTTS(Sara Player)で読み上げ">🔊TTS</button>
+      <button class="ntoggle" data-key="notifyTts" title="noaTTSで読み上げ">🔊TTS</button>
     </div>
     <div id="oauth-cta" class="oauth-cta hidden">
       <span>今は<b>推定</b>表示です。公式APIから<b>実測%</b>を自動取得できます（オプトイン）。</span>
@@ -926,6 +993,8 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
       <div class="todo-add">
         <input id="todo-input" type="text" placeholder="TODOを追加（現プロジェクト）" />
         <button id="todo-add-btn" class="mini-btn">追加</button>
+      </div>
+      <div class="todo-actions">
         <button id="todo-consult" class="mini-btn" title="自動: WSJFで優先度を振って一覧で1回OK">🗣相談</button>
         <button id="todo-consult-manual" class="mini-btn" title="手動: 上位を材料付きの比較質問(どっちが重要?)で決める">🗣手動</button>
       </div>
@@ -937,7 +1006,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
         <select id="todo-sort">
           <option value="manual">手動(D&D)</option>
           <option value="priority">優先度</option>
-          <option value="score">本当の優先度(score)</option>
+          <option value="score">優先度(score)</option>
           <option value="due">期限</option>
           <option value="created">作成順</option>
         </select>
