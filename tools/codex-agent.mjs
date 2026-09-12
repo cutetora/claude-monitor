@@ -92,7 +92,10 @@ function loadNames() {
   return out;
 }
 
-function listRollouts(limit = 12) {
+// 既定 12 だと、こちらが exec を連投した直後に VS Code 拡張のセッションが
+// 走査窓から押し出される（実測: 画像生成を12回回したら拡張の4本が全部消えた）。
+// send の宛先は押し出されやすい側なので、広めに見る。
+function listRollouts(limit = 40) {
   const root = path.join(CODEX_HOME, "sessions");
   const found = [];
   const walk = (dir, depth) => {
@@ -115,7 +118,7 @@ function listRollouts(limit = 12) {
 function parseSession(file, names) {
   let text;
   try { text = fs.readFileSync(file, "utf8"); } catch { return null; }
-  let id = "", cwd = "", lastAt = 0, lastUser = "", started = null, completed = null;
+  let id = "", cwd = "", originator = "", lastAt = 0, lastUser = "", started = null, completed = null;
   let inputTokens = 0, contextWindow = null;
   for (const raw of text.split("\n")) {
     if (!raw) continue;
@@ -128,6 +131,8 @@ function parseSession(file, names) {
     if (o.type === "session_meta") {
       if (p.session_id) id = p.session_id;
       if (p.cwd) cwd = p.cwd;
+      // codex_vscode = VS Code 拡張が開いているセッション / codex_exec = CLI
+      if (p.originator) originator = p.originator;
       continue;
     }
     if (o.type !== "event_msg") continue;
@@ -147,7 +152,7 @@ function parseSession(file, names) {
   if (!id) id = path.basename(file).replace(/^rollout-.*?-/, "").replace(/\.jsonl$/, "");
   const busy = started && started !== completed;
   const status = !busy ? "idle" : Date.now() - lastAt > 5 * 60 * 1000 ? "stalled" : "running";
-  return { id, name: names.get(id) || lastUser.slice(0, 40) || "(無題)", cwd, status, lastAt, lastUser, inputTokens, contextWindow };
+  return { id, name: names.get(id) || lastUser.slice(0, 40) || "(無題)", cwd, originator, status, lastAt, lastUser, inputTokens, contextWindow };
 }
 
 function sessions() {
@@ -220,12 +225,8 @@ function buildArgs(d, task, cwd, schemaPath, images = []) {
   // 実測: `-i ref.png "プロンプト"` → No prompt provided via stdin. で落ちる
   for (const f of images) common.push("-i", f);
   const sep = images.length ? ["--"] : [];
-  if (d.action === "queue") {
-    const a = ["queue", "--thread", d.sessionId];
-    for (const f of images) a.push("-i", f);
-    a.push("--message", task);
-    return a;
-  }
+  // queue は --thread/--message のみ。-i は受け付けない（実測: codex queue --help）
+  if (d.action === "queue") return ["queue", "--thread", d.sessionId, "--message", task];
   // ⚠️ フラグは PROMPT より前。後ろに置くとプロンプトの一部が引数として解釈される
   if (d.action === "resume") return ["exec", "resume", d.sessionId, ...common, ...sep, task];
   const args = ["exec", "-C", cwd, ...common];
@@ -340,7 +341,8 @@ if (cmd === "sessions") {
   for (const s of list) {
     const win = s.contextWindow ?? CONTEXT_WINDOW;
     const pct = win ? Math.round((s.inputTokens / win) * 100) : 0;
-    console.log(`[${s.status.padEnd(7)}] ${s.id}`);
+    const via = s.originator === "codex_vscode" ? " ★VS Code" : "";
+    console.log(`[${s.status.padEnd(7)}] ${s.id}${via}`);
     console.log(`   名前: ${s.name}`);
     console.log(`   cwd : ${s.cwd}`);
     console.log(`   文脈: ${s.inputTokens.toLocaleString()} / ${win.toLocaleString()} (${pct}%)   最終: ${new Date(s.lastAt).toLocaleString()}`);
@@ -354,10 +356,19 @@ if (cmd === "sessions") {
   const d = cmd === "send"
     ? (() => {
         const dir = normalizePath(cwd);
-        const target = list.find((s) => normalizePath(s.cwd) === dir) || list[0];
-        return target
-          ? { action: "queue", sessionId: target.id, worktree: false, reason: `send: ${target.name} へ割り込み` }
-          : { action: "new", sessionId: null, worktree: false, reason: "send: 対象セッションが無いので新規" };
+        const here = list.filter((s) => normalizePath(s.cwd) === dir);
+        // VS Code 拡張のセッション(codex_vscode)を最優先で狙う。
+        // これに queue すると、拡張のパネルにこちらの依頼がそのまま流れる＝画面で見える。
+        // CLI 側(codex_exec)に投げても拡張には何も表示されないので、順序が重要。
+        const target = here.find((s) => s.originator === "codex_vscode")
+          || list.find((s) => s.originator === "codex_vscode")
+          || here[0] || list[0];
+        if (!target) {
+          return { action: "new", sessionId: null, worktree: false, reason: "send: 対象セッションが無いので新規" };
+        }
+        const via = target.originator === "codex_vscode" ? "VS Code 拡張" : "CLI";
+        return { action: "queue", sessionId: target.id, worktree: false,
+          reason: `send: ${via}のセッション(${target.name})へ流し込み` };
       })()
     : decide({ task, cwd, sessions: list, needResult, parallel });
 

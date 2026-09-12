@@ -32,6 +32,13 @@ export interface CodexSessionInfo {
   /** セッション名（session_index.jsonl 由来。無ければ最初の依頼から作る） */
   name: string;
   cwd: string;
+  /**
+   * セッションを作った側（session_meta の originator）。
+   * "codex_vscode" = VS Code 拡張が開いているセッション、"codex_exec" = CLI。
+   * 拡張のセッションは CLI から resume できない（active writer 衝突）が、
+   * `queue --thread` なら投げ込める＝拡張の画面にこちらの依頼を流せる。
+   */
+  originator: string;
   status: CodexSessionStatus;
   startedAt: number;
   lastAt: number;
@@ -140,6 +147,7 @@ function parseSession(file: string, names: Map<string, string>, nowMs: number): 
 
   let id = "";
   let cwd = "";
+  let originator = "";
   let startedAt = 0;
   let lastAt = 0;
   let lastUser = "";
@@ -171,6 +179,7 @@ function parseSession(file: string, names: Map<string, string>, nowMs: number): 
     if (o.type === "session_meta") {
       if (typeof p.session_id === "string") id = p.session_id;
       if (typeof p.cwd === "string") cwd = p.cwd;
+      if (typeof p.originator === "string") originator = p.originator;
       continue;
     }
     if (o.type === "response_item" && p.type === "custom_tool_call") {
@@ -231,6 +240,7 @@ function parseSession(file: string, names: Map<string, string>, nowMs: number): 
     id,
     name: names.get(id) || (lastUser ? brief(lastUser, 40) : "(無題)"),
     cwd,
+    originator,
     status,
     startedAt,
     lastAt,

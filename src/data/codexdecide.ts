@@ -242,12 +242,10 @@ export function buildArgs(
   for (const f of images) common.push("-i", f);
   const sep = images.length ? ["--"] : [];
 
+  // queue は --thread/--message しか受け付けない（実測: `codex queue --help`）。
+  // 画像を添えたい時は queue ではなく exec/resume を使う。
   if (d.action === "queue") {
-    // queue も画像を添付できる
-    const args = ["queue", "--thread", d.sessionId!];
-    for (const f of images) args.push("-i", f);
-    args.push("--message", task);
-    return args;
+    return ["queue", "--thread", d.sessionId!, "--message", task];
   }
   if (d.action === "resume") {
     return ["exec", "resume", d.sessionId!, ...common, ...sep, task];

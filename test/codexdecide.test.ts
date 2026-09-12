@@ -238,7 +238,7 @@ test("resume でも参照画像を渡せる", () => {
   assert.deepEqual(args, ["exec", "resume", "abc", "--json", "-i", "ref.png", "--", "続き"]);
 });
 
-test("queue でも参照画像を渡せる（--message より前）", () => {
+test("queue は画像を渡しても -i を付けない（queue が受け付けないため）", () => {
   const args = buildArgs(
     { action: "queue", sessionId: "abc", worktree: false, reason: "" },
     "割り込み",
@@ -246,7 +246,8 @@ test("queue でも参照画像を渡せる（--message より前）", () => {
     undefined,
     ["ref.png"]
   );
-  assert.deepEqual(args, ["queue", "--thread", "abc", "-i", "ref.png", "--message", "割り込み"]);
+  assert.deepEqual(args, ["queue", "--thread", "abc", "--message", "割り込み"]);
+  assert.ok(!args.includes("-i"));
 });
 
 test("スキーマを渡すと --output-schema が入る", () => {
