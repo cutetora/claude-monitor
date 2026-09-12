@@ -126,30 +126,61 @@ def slice_frames(sheet: Image.Image, n: int) -> list[Image.Image]:
     return [sheet.crop((i * fw, 0, (i + 1) * fw, h)) for i in range(n)]
 
 
+def torso_center_x(img: Image.Image, top: int, bottom: int) -> float:
+    """胴体の左右中心を求める。
+
+    ⚠️ bbox の中心を使ってはいけない。
+    歩行では脚の開き具合でbbox幅が 164〜271px と変動し、さらに剣が右へ伸びる
+    コマでは bbox が右に広がる。それを毎回「枠の中央」に置くと、体幹が
+    left/right に振られて不自然に前後する（実測で踏んだ）。
+    体の中心として安定しているのは胴体なので、キャラの上から 25〜55% の
+    帯（頭より下・脚より上＝胴）の不透明ピクセルの重心を基準にする。
+    """
+    a = img.getchannel("A")
+    h = bottom - top
+    y0 = top + int(h * 0.25)
+    y1 = top + int(h * 0.55)
+    xs = [x for y in range(y0, y1) for x in range(img.width)
+          if a.getpixel((x, y)) > 0]
+    if not xs:
+        b = img.getbbox()
+        return (b[0] + b[2]) / 2
+    return sum(xs) / len(xs)
+
+
 def align_frames(frames: list[Image.Image]) -> list[Image.Image]:
-    """全コマの「足元＝不透明領域の最下端」と左右中心を揃える。
+    """全コマの接地ライン(y)と胴体中心(x)を揃え、同じ大きさの枠に収める。
 
     足元を基準にするのは、歩行では腰と頭が上下するのが正しく、
     動いてはいけないのが接地点だから。頭や重心で揃えると逆に跳ねる。
+    x は胴体中心で揃える（bbox中心だと脚の開きと剣の張り出しで体が振られる）。
+
+    枠は全コマ共通サイズ。剣まで含めて最も張り出すコマが収まる幅を取るので、
+    どのコマも見切れない。
     """
     boxes = [f.getbbox() for f in frames]
     if any(b is None for b in boxes):
         return frames
 
-    # 揃えた後に全コマが収まる枠を決める
-    max_w = max(b[2] - b[0] for b in boxes)
-    max_h = max(b[3] - b[1] for b in boxes)
-    pad_w = int(max_w * 1.2)
-    pad_h = int(max_h * 1.1)
+    cxs = [torso_center_x(f, b[1], b[3]) for f, b in zip(frames, boxes)]
+
+    # 胴体中心を原点にした時、左右・上方向にどれだけ張り出すかの最大値を取る。
+    # これで剣が伸びるコマも脚が開くコマも、全部同じ枠に見切れず収まる。
+    left = max(cx - b[0] for cx, b in zip(cxs, boxes))
+    right = max(b[2] - cx for cx, b in zip(cxs, boxes))
+    height = max(b[3] - b[1] for b in boxes)
+
+    margin = 8  # 縁に張り付かせない
+    pad_w = int(left + right) + margin * 2
+    pad_h = height + margin
+    origin = int(left) + margin  # 枠内での胴体中心のx
 
     out = []
-    for f, b in zip(frames, boxes):
-        body = f.crop(b)
+    for f, b, cx in zip(frames, boxes, cxs):
         canvas = Image.new("RGBA", (pad_w, pad_h), (0, 0, 0, 0))
-        # 左右は中央、下端は枠の底に合わせる（＝接地ラインを固定）
-        x = (pad_w - body.width) // 2
-        y = pad_h - body.height
-        canvas.paste(body, (x, y))
+        body = f.crop(b)
+        # x: 胴体中心が常に origin に来る / y: 下端が枠の底＝接地ライン固定
+        canvas.paste(body, (origin - int(cx - b[0]), pad_h - body.height))
         out.append(canvas)
     return out
 
