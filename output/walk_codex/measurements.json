@@ -1,0 +1,158 @@
+{
+  "rows": [
+    {
+      "frame": 1,
+      "height": 435,
+      "top": 8,
+      "foot_width": 243,
+      "margins": [
+        21,
+        8,
+        15,
+        8
+      ],
+      "edge_pixels": 0
+    },
+    {
+      "frame": 2,
+      "height": 431,
+      "top": 12,
+      "foot_width": 139,
+      "margins": [
+        28,
+        12,
+        64,
+        8
+      ],
+      "edge_pixels": 0
+    },
+    {
+      "frame": 3,
+      "height": 425,
+      "top": 18,
+      "foot_width": 65,
+      "margins": [
+        40,
+        18,
+        63,
+        8
+      ],
+      "edge_pixels": 0
+    },
+    {
+      "frame": 4,
+      "height": 432,
+      "top": 11,
+      "foot_width": 259,
+      "margins": [
+        10,
+        11,
+        12,
+        8
+      ],
+      "edge_pixels": 0
+    },
+    {
+      "frame": 5,
+      "height": 433,
+      "top": 10,
+      "foot_width": 251,
+      "margins": [
+        23,
+        10,
+        7,
+        8
+      ],
+      "edge_pixels": 0
+    },
+    {
+      "frame": 6,
+      "height": 431,
+      "top": 12,
+      "foot_width": 141,
+      "margins": [
+        29,
+        12,
+        63,
+        8
+      ],
+      "edge_pixels": 0
+    },
+    {
+      "frame": 7,
+      "height": 424,
+      "top": 19,
+      "foot_width": 65,
+      "margins": [
+        40,
+        19,
+        63,
+        8
+      ],
+      "edge_pixels": 0
+    },
+    {
+      "frame": 8,
+      "height": 433,
+      "top": 10,
+      "foot_width": 260,
+      "margins": [
+        8,
+        10,
+        13,
+        8
+      ],
+      "edge_pixels": 0
+    }
+  ],
+  "roi": {
+    "3": {
+      "straight": {
+        "box": [
+          100,
+          343,
+          109,
+          370
+        ],
+        "n": 243,
+        "mean": 193.62066090534978
+      },
+      "bent": {
+        "box": [
+          197,
+          258,
+          207,
+          272
+        ],
+        "n": 140,
+        "mean": 136.0590214285714
+      },
+      "difference": 57.56163947677837
+    },
+    "7": {
+      "straight": {
+        "box": [
+          100,
+          343,
+          109,
+          370
+        ],
+        "n": 243,
+        "mean": 100.29525432098765
+      },
+      "bent": {
+        "box": [
+          197,
+          258,
+          207,
+          272
+        ],
+        "n": 140,
+        "mean": 206.89710571428571
+      },
+      "difference": 106.60185139329806
+    }
+  },
+  "mean_height": 430.5,
+  "max_deviation": 1.5098722415795574
+}

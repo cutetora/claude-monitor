@@ -1,0 +1,98 @@
+[
+  {
+    "frame": "frame-01.png",
+    "height": 435,
+    "top": 21,
+    "foot_width": 243,
+    "margins": [
+      22,
+      21,
+      14,
+      8
+    ]
+  },
+  {
+    "frame": "frame-02.png",
+    "height": 431,
+    "top": 25,
+    "foot_width": 149,
+    "margins": [
+      29,
+      25,
+      62,
+      8
+    ]
+  },
+  {
+    "frame": "frame-03.png",
+    "height": 448,
+    "top": 8,
+    "foot_width": 82,
+    "margins": [
+      42,
+      8,
+      59,
+      8
+    ]
+  },
+  {
+    "frame": "frame-04.png",
+    "height": 431,
+    "top": 25,
+    "foot_width": 262,
+    "margins": [
+      8,
+      25,
+      9,
+      8
+    ]
+  },
+  {
+    "frame": "frame-05.png",
+    "height": 433,
+    "top": 23,
+    "foot_width": 250,
+    "margins": [
+      22,
+      23,
+      7,
+      8
+    ]
+  },
+  {
+    "frame": "frame-06.png",
+    "height": 431,
+    "top": 25,
+    "foot_width": 149,
+    "margins": [
+      28,
+      25,
+      63,
+      8
+    ]
+  },
+  {
+    "frame": "frame-07.png",
+    "height": 448,
+    "top": 8,
+    "foot_width": 84,
+    "margins": [
+      41,
+      8,
+      59,
+      8
+    ]
+  },
+  {
+    "frame": "frame-08.png",
+    "height": 431,
+    "top": 25,
+    "foot_width": 261,
+    "margins": [
+      8,
+      25,
+      10,
+      8
+    ]
+  }
+]

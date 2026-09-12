@@ -148,7 +148,7 @@ def torso_center_x(img: Image.Image, top: int, bottom: int) -> float:
     return sum(xs) / len(xs)
 
 
-def align_frames(frames: list[Image.Image]) -> list[Image.Image]:
+def align_frames(frames: list[Image.Image], margin: int = 24) -> list[Image.Image]:
     """全コマの接地ライン(y)と胴体中心(x)を揃え、同じ大きさの枠に収める。
 
     足元を基準にするのは、歩行では腰と頭が上下するのが正しく、
@@ -171,7 +171,8 @@ def align_frames(frames: list[Image.Image]) -> list[Image.Image]:
     height = max(b[3] - b[1] for b in boxes)
 
     # 上下左右すべてに余白を取る。下を 0 にすると足が枠の底で切れて見える。
-    margin = 8
+    # 余白は「最も張り出すコマ」を基準に全コマ共通で確保するので、
+    # 剣が伸びるコマでも指定した余白が必ず残る。
     pad_w = int(left + right) + margin * 2
     pad_h = height + margin * 2
     origin = int(left) + margin  # 枠内での胴体中心のx
@@ -211,6 +212,8 @@ def main() -> None:
     p.add_argument("--size", type=int, default=0, help="指定するとドット絵化する")
     p.add_argument("--colors", type=int, default=32)
     p.add_argument("--no-align", action="store_true", help="接地合わせをしない")
+    p.add_argument("--margin", type=int, default=24,
+                   help="枠の四辺に確保する余白px（見切れ防止）")
     a = p.parse_args()
 
     os.makedirs(a.outdir, exist_ok=True)
@@ -218,7 +221,7 @@ def main() -> None:
     # 混入除去は切り出した後に行う（隣コマの映り込みはコマ単位でしか判定できない）
     frames = [keep_largest(f) for f in slice_frames(sheet, a.frames)]
     if not a.no_align:
-        frames = align_frames(frames)
+        frames = align_frames(frames, a.margin)
     if a.size:
         frames = [to_pixel(f, a.size, a.colors) for f in frames]
 
