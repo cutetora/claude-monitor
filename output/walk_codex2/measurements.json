@@ -1,0 +1,359 @@
+{
+  "rows": [
+    {
+      "frame": 1,
+      "height": 434,
+      "top": 26,
+      "margins": [
+        37,
+        26,
+        33,
+        24
+      ],
+      "edge_pixels": 0
+    },
+    {
+      "frame": 2,
+      "height": 424,
+      "top": 36,
+      "margins": [
+        43,
+        36,
+        78,
+        24
+      ],
+      "edge_pixels": 0
+    },
+    {
+      "frame": 3,
+      "height": 436,
+      "top": 24,
+      "margins": [
+        49,
+        24,
+        78,
+        24
+      ],
+      "edge_pixels": 0
+    },
+    {
+      "frame": 4,
+      "height": 430,
+      "top": 30,
+      "margins": [
+        27,
+        30,
+        30,
+        24
+      ],
+      "edge_pixels": 0
+    },
+    {
+      "frame": 5,
+      "height": 433,
+      "top": 27,
+      "margins": [
+        38,
+        27,
+        24,
+        24
+      ],
+      "edge_pixels": 0
+    },
+    {
+      "frame": 6,
+      "height": 425,
+      "top": 35,
+      "margins": [
+        45,
+        35,
+        79,
+        24
+      ],
+      "edge_pixels": 0
+    },
+    {
+      "frame": 7,
+      "height": 435,
+      "top": 25,
+      "margins": [
+        50,
+        25,
+        78,
+        24
+      ],
+      "edge_pixels": 0
+    },
+    {
+      "frame": 8,
+      "height": 431,
+      "top": 29,
+      "margins": [
+        24,
+        29,
+        31,
+        24
+      ],
+      "edge_pixels": 0
+    }
+  ],
+  "mean_height": 431,
+  "max_deviation_percent": 1.6241299303944357,
+  "top_range": 12,
+  "attempts": {
+    "1": {
+      "rows": [
+        {
+          "frame": 1,
+          "height": 435,
+          "top": 32,
+          "margins": [
+            38,
+            32,
+            32,
+            24
+          ],
+          "edge_pixels": 0
+        },
+        {
+          "frame": 2,
+          "height": 425,
+          "top": 42,
+          "margins": [
+            43,
+            42,
+            78,
+            24
+          ],
+          "edge_pixels": 0
+        },
+        {
+          "frame": 3,
+          "height": 443,
+          "top": 24,
+          "margins": [
+            50,
+            24,
+            79,
+            24
+          ],
+          "edge_pixels": 0
+        },
+        {
+          "frame": 4,
+          "height": 431,
+          "top": 36,
+          "margins": [
+            27,
+            36,
+            30,
+            24
+          ],
+          "edge_pixels": 0
+        },
+        {
+          "frame": 5,
+          "height": 433,
+          "top": 34,
+          "margins": [
+            40,
+            34,
+            24,
+            24
+          ],
+          "edge_pixels": 0
+        },
+        {
+          "frame": 6,
+          "height": 426,
+          "top": 41,
+          "margins": [
+            44,
+            41,
+            79,
+            24
+          ],
+          "edge_pixels": 0
+        },
+        {
+          "frame": 7,
+          "height": 442,
+          "top": 25,
+          "margins": [
+            49,
+            25,
+            78,
+            24
+          ],
+          "edge_pixels": 0
+        },
+        {
+          "frame": 8,
+          "height": 431,
+          "top": 36,
+          "margins": [
+            24,
+            36,
+            31,
+            24
+          ],
+          "edge_pixels": 0
+        }
+      ],
+      "mean_height": 433.25,
+      "max_deviation_percent": 2.2504327755337616,
+      "top_range": 18
+    },
+    "2": {
+      "rows": [
+        {
+          "frame": 1,
+          "height": 434,
+          "top": 26,
+          "margins": [
+            37,
+            26,
+            33,
+            24
+          ],
+          "edge_pixels": 0
+        },
+        {
+          "frame": 2,
+          "height": 424,
+          "top": 36,
+          "margins": [
+            43,
+            36,
+            78,
+            24
+          ],
+          "edge_pixels": 0
+        },
+        {
+          "frame": 3,
+          "height": 436,
+          "top": 24,
+          "margins": [
+            49,
+            24,
+            78,
+            24
+          ],
+          "edge_pixels": 0
+        },
+        {
+          "frame": 4,
+          "height": 430,
+          "top": 30,
+          "margins": [
+            27,
+            30,
+            30,
+            24
+          ],
+          "edge_pixels": 0
+        },
+        {
+          "frame": 5,
+          "height": 433,
+          "top": 27,
+          "margins": [
+            38,
+            27,
+            24,
+            24
+          ],
+          "edge_pixels": 0
+        },
+        {
+          "frame": 6,
+          "height": 425,
+          "top": 35,
+          "margins": [
+            45,
+            35,
+            79,
+            24
+          ],
+          "edge_pixels": 0
+        },
+        {
+          "frame": 7,
+          "height": 435,
+          "top": 25,
+          "margins": [
+            50,
+            25,
+            78,
+            24
+          ],
+          "edge_pixels": 0
+        },
+        {
+          "frame": 8,
+          "height": 431,
+          "top": 29,
+          "margins": [
+            24,
+            29,
+            31,
+            24
+          ],
+          "edge_pixels": 0
+        }
+      ],
+      "mean_height": 431,
+      "max_deviation_percent": 1.6241299303944357,
+      "top_range": 12
+    }
+  },
+  "roi": {
+    "3": {
+      "straight": {
+        "box": [
+          118,
+          356,
+          127,
+          380
+        ],
+        "n": 216,
+        "mean": 196.54778796296296
+      },
+      "bent": {
+        "box": [
+          180,
+          292,
+          190,
+          302
+        ],
+        "n": 100,
+        "mean": 126.596606
+      },
+      "difference": 69.95118196296296
+    },
+    "7": {
+      "straight": {
+        "box": [
+          118,
+          356,
+          127,
+          380
+        ],
+        "n": 216,
+        "mean": 112.16421296296296
+      },
+      "bent": {
+        "box": [
+          180,
+          292,
+          190,
+          302
+        ],
+        "n": 100,
+        "mean": 200.923916
+      },
+      "difference": 88.75970303703703
+    }
+  }
+}
