@@ -47,6 +47,30 @@
 **フラグは位置引数(PROMPT)より前に置く。** `exec resume <id> "<プロンプト>" --json` は
 プロンプトの一部を引数と解釈して落ちる（`unexpected argument 'package.json'`）。
 
+### `exec --json` と rollout ログでイベント形式が違う
+
+同じ「agent_message」でも入れ物が違う。**片方しか見ないと応答が取れない。**
+
+| 出どころ | 形 |
+|---|---|
+| rollout ログ（`~/.codex/sessions/**`） | `{type:"event_msg", payload:{type:"agent_message", message:"…"}}` |
+| `exec --json` の stdout | `{type:"item.completed", item:{type:"agent_message", text:"…"}}` |
+
+`exec --json` のイベント型は実測で `thread.started` / `turn.started` / `item.completed` / `turn.completed`。
+最終応答は `item.completed` の `item.text`、使用量は `turn.completed` の `usage` にある。
+→ パーサは `o.item || o.payload || o` の順で剥がし、`message || text` の両方を見る。
+
+### stdin は ignore のままにする（pipe で開いてはいけない）
+
+実行すると stderr に `Reading additional input from stdin...` が出るが、**これは無害**。
+exit 0・最終応答・使用量はいずれも正常に取れる（実測確認済み）。
+
+**pipe で開くと逆に壊れる。** 公式ヘルプ:
+> "If stdin is piped and a prompt is also provided, stdin is appended as a `<stdin>` block"
+
+プロンプトは常に引数で渡すので、pipe にすると**空の `<stdin>` ブロックがプロンプトに足される**。
+メッセージを消したくて pipe + `end()` にするのは誤り（一度やって戻した）。
+
 ### 拡張が開いているセッションは resume できない
 
 `thread-store conflict: thread <id> already has an active writer` が出る。

@@ -215,6 +215,12 @@ function run(bin, args, timeoutSec) {
       cmd = "cmd.exe";
       argv = ["/c", bin, ...args];
     }
+    // stdin は ignore のまま。公式ヘルプ:
+    //   "If stdin is piped and a prompt is also provided, stdin is appended as a <stdin> block"
+    // → pipe で開くと空の <stdin> ブロックがプロンプトに足されてしまう。
+    // プロンプトは常に引数で渡すので stdin は繋がない。
+    // 実行時に stderr へ出る "Reading additional input from stdin..." は無害
+    // （exit 0・応答・使用量がいずれも正常に取れることを実測で確認済み）。
     const proc = spawn(cmd, argv, {
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
@@ -232,11 +238,16 @@ function run(bin, args, timeoutSec) {
         try {
           const o = JSON.parse(line);
           events.push(o);
-          const p = o.payload || o;
-          const t = p.type;
-          if (t === "agent_message" && p.message) process.stderr.write(`  … ${p.message.replace(/\s+/g, " ").slice(0, 90)}\n`);
-          else if (t === "web_search_end" && p.query) process.stderr.write(`  ⚙ 検索: ${p.query.slice(0, 70)}\n`);
-          else if (t === "custom_tool_call" && p.name) process.stderr.write(`  ⚙ ${p.name}\n`);
+          // イベント形式が2系統ある（実測 2026-09-13）:
+          //   rollout ログ : {type:"event_msg", payload:{type:"agent_message", message}}
+          //   exec --json  : {type:"item.completed", item:{type:"agent_message", text}}
+          const b = o.item || o.payload || o;
+          const t = b.type || o.type;
+          const msg = b.message || b.text;
+          if (t === "agent_message" && msg) process.stderr.write(`  … ${String(msg).replace(/\s+/g, " ").slice(0, 90)}\n`);
+          else if (t === "web_search_end" && b.query) process.stderr.write(`  ⚙ 検索: ${String(b.query).slice(0, 70)}\n`);
+          else if ((t === "custom_tool_call" || t === "command_execution") && (b.name || b.command))
+            process.stderr.write(`  ⚙ ${String(b.name || b.command).slice(0, 70)}\n`);
         } catch {}
       }
     });
@@ -334,20 +345,38 @@ if (cmd === "sessions") {
   if (logged) console.log(`台帳: ${logged}（パネルで ○×△ を付けてね）`);
 
   const startedAt = Date.now();
-  const r = await run(bin, args, Number(flag("timeout", "900")));
+  let r = await run(bin, args, Number(flag("timeout", "900")));
+
+  // 拡張がパネルで掴んでいるセッションは resume できない（ログからは判別不能）。
+  // その理由で落ちた時だけ新規に切り替えて再実行する。
+  if (r.code !== 0 && d.action === "resume" && /active writer|thread-store conflict/i.test(r.err + r.out)) {
+    console.log("→ 拡張がセッションを開いているため resume 不可。新規に切り替えて再実行");
+    const d2 = { action: "new", sessionId: null, worktree: d.worktree, reason: `${d.reason} → writer競合で新規に切替` };
+    r = await run(bin, buildArgs(d2, task, cwd, flag("schema")), Number(flag("timeout", "900")));
+  }
   console.log(`\n--- 終了 (exit ${r.code}) ---`);
 
   if (d.action === "queue") {
     console.log(r.out.trim() || "(キューに積みました。次のターンで処理されます)");
   } else {
-    // --json の最終メッセージを取り出す
-    const last = [...r.events].reverse().find((o) => {
-      const p = o.payload || o;
-      return p.type === "task_complete" || p.type === "agent_message";
-    });
-    const p = last?.payload || last;
-    const text = p?.last_agent_message || p?.message || r.out.trim().split("\n").slice(-1)[0] || "";
+    // 最終応答を取り出す。イベント形式が2系統あるので両方見る（docs/pitfalls.md 参照）
+    let text = "";
+    for (const o of [...r.events].reverse()) {
+      const b = o.item || o.payload || o;
+      const t = b.type || o.type;
+      if (t === "task_complete" && b.last_agent_message) { text = b.last_agent_message; break; }
+      if (t === "agent_message" && (b.text || b.message)) { text = b.text || b.message; break; }
+    }
     console.log(text || "(応答が取れませんでした)");
+    // Codex 側の枠消費を把握するため使用量も出す
+    const usage = [...r.events].reverse().find((o) => o.type === "turn.completed" && o.usage)?.usage;
+    if (usage) {
+      console.log(
+        `\n[使用量] in ${(usage.input_tokens ?? 0).toLocaleString()}` +
+        ` (cached ${(usage.cached_input_tokens ?? 0).toLocaleString()})` +
+        ` / out ${(usage.output_tokens ?? 0).toLocaleString()}`
+      );
+    }
   }
   if (r.err.trim()) console.log(`\n[stderr] ${r.err.trim().slice(0, 400)}`);
 

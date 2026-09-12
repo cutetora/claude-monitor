@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.15.1 — 2026-09-13
+
+### 修正: codex-agent の応答が取れていなかった
+実機で通しテストして3点直した。
+
+- **`exec --json` と rollout ログでイベント形式が違う**のを見落としていた。
+  `exec --json` は `{type:"item.completed", item:{type:"agent_message", text}}`、
+  rollout ログは `{type:"event_msg", payload:{type:"agent_message", message}}`。
+  `payload` 形式だけ見ていたため、進捗は出るのに**最終応答だけ取れない**状態だった。両方剥がすようにした。
+- `turn.completed.usage` から **Codex 側の使用量**（in / cached / out）も出すようにした。
+- writer 競合時に新規へ切り替えるフォールバックを実際に組み込んだ（コードが入っていなかった）。
+
+### 注記
+`Reading additional input from stdin...` が stderr に出るが**無害**。
+公式ヘルプに "If stdin is piped and a prompt is also provided, stdin is appended as a `<stdin>` block"
+とあり、**pipe で開くと空の `<stdin>` ブロックがプロンプトに足されて逆に壊れる**ため ignore のままにしている。
+
 ## 0.15.0 — 2026-09-13
 
 ### 追加: Codex をサブエージェントとして使うランナー
