@@ -171,7 +171,7 @@ test("画像生成は Codex 推奨だが排他ではない（Claude も MCP で�
   assert.match(r.basis, /imagegen/);
   assert.match(r.basis, /gpt-image-2/);
   assert.match(r.basis, /GPT-Image-2\.5/);
-  assert.match(r.basis, /MCP/, "Claude 側の代替手段を必ず書く");
+  assert.match(r.basis, /MCP/, "Claude 側の手段にも触れる（選ばない理由として）");
 });
 
 test("片側限定と断定するのは検証できた mcp-server だけ", () => {
@@ -206,7 +206,8 @@ test("ゲーム画像は汎用の画像生成と分ける", () => {
   assert.equal(g.confidence, "high");
   assert.match(g.basis, /透過/);
   assert.notEqual(g.exclusive, true);
-  // 汎用は Claude 側も MCP が入ったので確度を下げてある
-  assert.equal(i.confidence, "medium");
-  assert.match(i.basis, /image-generator MCP|Gemini/);
+  // 汎用もユーザー指定で GPT系(Codex)に固定。選好が根拠なので確度 high
+  assert.equal(i.recommend, "codex");
+  assert.equal(i.confidence, "high");
+  assert.match(i.basis, /ユーザー指定/);
 });

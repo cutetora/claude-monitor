@@ -43,7 +43,7 @@ const DEFAULT_RULES = [
   // 以下は機能・導入の手間で決まるもの（2026-09-12 に codex 0.154.0 実機で確認）
   // 当初 Claude 専用とした skill/hook/subagent は Codex にもあった。片側限定は mcp-server のみ。
   { key: "game-asset", label: "ゲーム画像(スプライト/アイコン/テクスチャ)", recommend: "codex", confidence: "high", basis: "Codexの組み込みskill imagegen が game assets/sprites/透過切り抜きを明示対象にし、透過はアルファ保持の手順が規定済み(APIキー不要)。透過・複数枚の統一・指定サイズが要件になるので汎用画像と分ける" },
-  { key: "image-gen", label: "画像生成(汎用・一枚絵)", recommend: "codex", confidence: "medium", basis: "Codexは組み込みskill imagegen(既定 gpt-image-2・APIキー不要)。最新は GPT-Image-2.5(2026-09-08)。Claude側も image-generator MCP 導入済みで Gemini flash/pro/imagen-4.0 が選べ、プレビュー→upgrade の二段はこちらが速い。優劣が用途次第なので medium" },
+  { key: "image-gen", label: "画像生成(汎用・一枚絵)", recommend: "codex", confidence: "high", basis: "ユーザー指定: 画像生成はGPT系(Codexの組み込みskill imagegen)を使う。既定 gpt-image-2 / 最新 GPT-Image-2.5(2026-09-08)・APIキー不要。Claude側の image-generator MCP(Gemini系)は選ばない。選好が根拠なので実測で覆さない" },
   { key: "saas-connect", label: "業務SaaS連携", recommend: "codex", confidence: "medium", basis: "公式プラグインで1コマンド導入(github/drive/calendar導入済)。ClaudeもMCPで可＝手間の差" },
   { key: "cloud-task", label: "クラウド作業・PR自動レビュー", recommend: "codex", confidence: "low", basis: "Codex Cloud + AGENTS.md。Claudeにも claude.ai/code あり。クラウドは枠の消費が速い" },
   { key: "mcp-server", label: "MCPサーバーとして公開", recommend: "claude", confidence: "high", exclusive: true, basis: "claude mcp serve がある。codex mcp は外部管理のみ・app-serverはMCPではない" },
