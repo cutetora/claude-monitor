@@ -2,7 +2,7 @@
   "name": "claude-monitor",
   "displayName": "Claude Monitor",
   "description": "Claude Code の使用量 / コンテキスト / ワークフロー / バックグラウンド / MCP をサイドバーで監視（ローカル中心・外部送信は為替レート取得と任意のOAuth使用量API取得のみ）",
-  "version": "0.4.19",
+  "version": "0.13.0",
   "publisher": "cutetora",
   "private": false,
   "license": "MIT",
@@ -192,6 +192,95 @@
             "default": { "in": 3, "out": 15, "cacheWrite": 3.75, "cacheRead": 0.3 }
           },
           "description": "モデル別単価表（$/Mtok）。キーはモデル名へ部分一致。価格は変動するので現行値に調整可。in/out/cacheWrite/cacheRead"
+        },
+        "claudeMonitor.includeSubagentUsage": {
+          "type": "boolean",
+          "default": true,
+          "description": "サブエージェント（Agent ツールの子タスク）の消費を使用量に合算する。既定ON。親セッションのログには子の消費が入らないため、OFFだと実際よりかなり少なく出る（実測で1.65倍の差）。二重計上は起きない（親に isSidechain 行は無い）。0.6.x 以前の集計に戻したい時だけ OFF にする ※切り替えると上限の自動推定・較正値の意味も変わる"
+        },
+        "claudeMonitor.agentWindowHours": {
+          "type": "number",
+          "default": 24,
+          "description": "エージェント欄に出すサブエージェントの対象期間(時間)。長くすると過去の実行も見えるが、親セッションの走査が増えて重くなる"
+        },
+        "claudeMonitor.agentLimit": {
+          "type": "number",
+          "default": 30,
+          "description": "エージェント欄に出す最大件数（新しい順）"
+        },
+        "claudeMonitor.skillSuggest": {
+          "type": "boolean",
+          "default": true,
+          "description": "会話ログから「毎回おなじ順番で叩いているコマンド列」を探し、skill 化の候補として提案する。検出は6時間に1回・ローカル解析のみ"
+        },
+        "claudeMonitor.skillSuggestDays": {
+          "type": "number",
+          "default": 14,
+          "description": "skill 候補の検出でさかのぼるログの日数"
+        },
+        "claudeMonitor.skillSuggestMinSessions": {
+          "type": "number",
+          "default": 3,
+          "description": "skill 候補とみなす「別々のセッションでの繰り返し回数」の下限。下げると候補は増えるが誤検出も増える"
+        },
+        "claudeMonitor.notifySkill": {
+          "type": "boolean",
+          "default": false,
+          "description": "【通知⑤スキル候補】新しい skill 化候補を見つけた時にトースト通知する。notifyTts がONなら読み上げもする（1候補につき1回）"
+        },
+        "claudeMonitor.planTier": {
+          "type": "string",
+          "enum": ["auto", "pro", "max5", "max20"],
+          "default": "auto",
+          "description": "Claude の契約プラン階層。auto=.credentials.json の rateLimitTier から判定。Pro/Max の比較は「枠の倍率」(Pro=1 / Max 5x=5 / Max 20x=20)で換算するので、ここが間違っていると判定もズレる"
+        },
+        "claudeMonitor.codexPlanTier": {
+          "type": "string",
+          "enum": ["auto", "plus", "pro5", "pro20"],
+          "default": "auto",
+          "description": "Codex(ChatGPT) の契約プラン階層。auto=auth.json の plan_type から判定。plan_type が \"pro\" だけだと 5x/20x を区別できないので、その場合はここで明示する（既定は安全側の pro20 とみなす）"
+        },
+        "claudeMonitor.codexEnabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Codex(ChatGPT) の使用量監視を有効にする。ONにすると ~/.codex/auth.json のトークンで OpenAI から5時間窓/週次窓の実測%を取得する（初回はパネルの「Codex」ボタンから同意）"
+        },
+        "claudeMonitor.codexUsageSource": {
+          "type": "string",
+          "enum": ["auto", "http", "appserver"],
+          "default": "auto",
+          "description": "Codex使用率の取得経路。http=chatgpt.com/backend-api/wham/usage を直接叩く(軽い) / appserver=codex app-server に JSON-RPC(公式チャネルだが毎回プロセス起動) / auto=http を試して失敗したら appserver"
+        },
+        "claudeMonitor.codexPath": {
+          "type": "string",
+          "default": "",
+          "description": "codex 実行ファイルのパス。空=PATH と npm グローバル配下から自動解決。app-server 経路でのみ使う"
+        },
+        "claudeMonitor.codexPlanMonthlyUsd": {
+          "type": "number",
+          "default": 0,
+          "description": "ChatGPT/Codex プランの月額($・税込で指定)。0=自動(auth.json の plan_type から推定し税率を上乗せ)。Pro は 5x($100)/20x($200) の区別が付かないことがあるので、その場合はここで実額を指定する"
+        },
+        "claudeMonitor.codexPricing": {
+          "type": "object",
+          "default": {
+            "astra": { "in": 10, "out": 50, "cacheWrite": 12.5, "cacheRead": 1 },
+            "sol": { "in": 5, "out": 30, "cacheWrite": 0, "cacheRead": 0.5 },
+            "terra": { "in": 2, "out": 12, "cacheWrite": 0, "cacheRead": 0.2 },
+            "luna": { "in": 0.2, "out": 1.2, "cacheWrite": 0, "cacheRead": 0.02 },
+            "default": { "in": 2, "out": 12, "cacheWrite": 0, "cacheRead": 0.2 }
+          },
+          "description": "Codex側のモデル別単価表（$/Mtok）。キーはモデル名へ部分一致（例 gpt-6-astra → astra）。GPT-6 Astra はキャッシュ書き込みも課金されるが 5.6系は無料なので0。価格は変動するので現行値に調整可"
+        },
+        "claudeMonitor.quotaSampleMinutes": {
+          "type": "number",
+          "default": 5,
+          "description": "枠消化率の履歴スナップショットを取る最短間隔(分)。両社とも履歴APIが無いため、ここで貯めた分だけが後から見られる。短くすると粒度は上がるがファイルが増える"
+        },
+        "claudeMonitor.quotaBackfillDays": {
+          "type": "number",
+          "default": 60,
+          "description": "ローカルログから日別トークン量を後追い補完する日数。%の履歴は遡れないが、トークン量と$換算はログが残っている範囲だけ復元できる（推定表示になる）"
         }
       }
     }

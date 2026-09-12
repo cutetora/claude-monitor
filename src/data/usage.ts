@@ -32,6 +32,97 @@ export interface ContextInfo {
   project: string;
 }
 
+export interface SessionFile {
+  file: string;
+  project: string;
+  /** サブエージェント（Agent ツールの子タスク）のログか */
+  isAgent: boolean;
+}
+
+/**
+ * 集計対象のログを列挙する。
+ *
+ * 親セッション   projects/<proj>/<session>.jsonl
+ * サブエージェント projects/<proj>/<session>/subagents/**\/agent-*.jsonl
+ *
+ * 実測（親に isSidechain 行が1件も無いこと）から、両者に重複は無い。
+ * サブエージェントの消費もプラン枠を食うので、既定では合算する。
+ */
+export function listSessionFiles(
+  projectsRoot: string,
+  fromMs: number,
+  includeSubagents: boolean
+): SessionFile[] {
+  const out: SessionFile[] = [];
+  let projDirs: fs.Dirent[] = [];
+  try {
+    projDirs = fs.readdirSync(projectsRoot, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+
+  const pushIfFresh = (full: string, project: string, isAgent: boolean) => {
+    try {
+      if (fs.statSync(full).mtimeMs >= fromMs) out.push({ file: full, project, isAgent });
+    } catch {
+      /* ignore */
+    }
+  };
+
+  for (const p of projDirs) {
+    if (!p.isDirectory()) continue;
+    const pdir = path.join(projectsRoot, p.name);
+    let inner: fs.Dirent[] = [];
+    try {
+      inner = fs.readdirSync(pdir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const f of inner) {
+      if (f.isFile() && f.name.endsWith(".jsonl")) {
+        pushIfFresh(path.join(pdir, f.name), p.name, false);
+      } else if (includeSubagents && f.isDirectory()) {
+        // <session>/subagents 配下（直下＝単発、workflows/<runId>/＝ワークフロー配下）
+        const subRoot = path.join(pdir, f.name, "subagents");
+        let entries: fs.Dirent[] = [];
+        try {
+          entries = fs.readdirSync(subRoot, { withFileTypes: true });
+        } catch {
+          continue;
+        }
+        for (const e of entries) {
+          if (e.isFile() && e.name.endsWith(".jsonl")) {
+            pushIfFresh(path.join(subRoot, e.name), p.name, true);
+          } else if (e.isDirectory() && e.name === "workflows") {
+            const wfRoot = path.join(subRoot, "workflows");
+            let runs: fs.Dirent[] = [];
+            try {
+              runs = fs.readdirSync(wfRoot, { withFileTypes: true });
+            } catch {
+              continue;
+            }
+            for (const r of runs) {
+              if (!r.isDirectory()) continue;
+              let files: fs.Dirent[] = [];
+              try {
+                files = fs.readdirSync(path.join(wfRoot, r.name), { withFileTypes: true });
+              } catch {
+                continue;
+              }
+              for (const g of files) {
+                if (g.isFile() && g.name.endsWith(".jsonl")) {
+                  pushIfFresh(path.join(wfRoot, r.name, g.name), p.name, true);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
 export interface UsageSummary {
   window5h: TokenBucket;
   weekly: TokenBucket;
@@ -43,6 +134,10 @@ export interface UsageSummary {
   oldestInWindowMs: number | null; // 5h窓内の最古エントリ（リセット目安に使う）
   oldestWeeklyMs: number | null; // 7d窓内の最古エントリ（週間リセット目安）
   ccVersion: string | null; // 最新ログ行の Claude Code バージョン
+  /** サブエージェント由来の実効トークン（内訳表示用。合算値の一部であって追加ではない） */
+  agentEffective: { window5h: number; weekly: number; today: number };
+  /** サブエージェントを合算したか */
+  includedSubagents: boolean;
   generatedAt: number;
 }
 
@@ -87,7 +182,7 @@ function addLine(
   }
 }
 
-export function collectUsage(claudeDir: string): UsageSummary {
+export function collectUsage(claudeDir: string, includeSubagents = true): UsageSummary {
   const projectsRoot = path.join(claudeDir, "projects");
   const now = Date.now();
   const win1h = now - 1 * 3600 * 1000;
@@ -108,12 +203,11 @@ export function collectUsage(claudeDir: string): UsageSummary {
   let ccVersion: string | null = null;
   let ccVersionMs = 0;
 
-  // 直近7日に更新された *.jsonl だけを対象にする
-  const files: string[] = [];
-  let projDirs: fs.Dirent[] = [];
-  try {
-    projDirs = fs.readdirSync(projectsRoot, { withFileTypes: true });
-  } catch {
+  const agentEffective = { window5h: 0, weekly: 0, today: 0 };
+
+  // 直近7日に更新されたログだけを対象にする（サブエージェント込み）
+  const files = listSessionFiles(projectsRoot, win7d, includeSubagents);
+  if (files.length === 0) {
     return {
       window5h,
       weekly,
@@ -125,31 +219,13 @@ export function collectUsage(claudeDir: string): UsageSummary {
       oldestInWindowMs,
       oldestWeeklyMs,
       ccVersion,
+      agentEffective,
+      includedSubagents: includeSubagents,
       generatedAt: now,
     };
   }
-  for (const p of projDirs) {
-    if (!p.isDirectory()) continue;
-    const pdir = path.join(projectsRoot, p.name);
-    let inner: fs.Dirent[] = [];
-    try {
-      inner = fs.readdirSync(pdir, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const f of inner) {
-      if (!f.isFile() || !f.name.endsWith(".jsonl")) continue;
-      const full = path.join(pdir, f.name);
-      try {
-        if (fs.statSync(full).mtimeMs >= win7d) files.push(full);
-      } catch {
-        /* ignore */
-      }
-    }
-  }
 
-  for (const file of files) {
-    const proj = path.basename(path.dirname(file));
+  for (const { file, project: proj, isAgent } of files) {
     let text: string;
     try {
       text = fs.readFileSync(file, "utf8");
@@ -184,6 +260,11 @@ export function collectUsage(claudeDir: string): UsageSummary {
       const eff =
         (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_creation_input_tokens || 0);
       if (eff > 0) byProject[proj] = (byProject[proj] || 0) + eff;
+      if (isAgent) {
+        agentEffective.weekly += eff;
+        if (t >= win5h) agentEffective.window5h += eff;
+        if (t >= todayMs) agentEffective.today += eff;
+      }
       if (oldestWeeklyMs === null || t < oldestWeeklyMs) oldestWeeklyMs = t;
       if (t >= win5h) {
         addLine(window5h, model, u);
@@ -194,8 +275,8 @@ export function collectUsage(claudeDir: string): UsageSummary {
       if (t >= win1h) addLine(last1h, model, u);
       if (t >= todayMs) addLine(today, model, u);
 
-      // 最新メッセージ＝現在の文脈サイズ
-      if (!context || t > context.atMs) {
+      // 最新メッセージ＝現在の文脈サイズ。サブエージェントは別コンテキストなので除く。
+      if (!isAgent && (!context || t > context.atMs)) {
         const ctx =
           (u.input_tokens || 0) +
           (u.cache_read_input_tokens || 0) +
@@ -216,6 +297,67 @@ export function collectUsage(claudeDir: string): UsageSummary {
     oldestInWindowMs,
     oldestWeeklyMs,
     ccVersion,
+    agentEffective,
+    includedSubagents: includeSubagents,
     generatedAt: now,
   };
+}
+
+/**
+ * fromMs 以降の日別トークン集計（ローカル日付）。履歴の後追い補完に使う。
+ * 内訳まで持つ TokenBucket を返すのは、estimateCost が in/out/cache 別の
+ * 単価を要るため（effective だけでは$換算できない）。
+ *
+ * 注意: 過去に遡れるのはログが残っている範囲だけ。Claude Code は
+ *   settings.json の cleanupPeriodDays を過ぎた transcript を消すので、
+ *   そこより前は復元できない。
+ */
+export function collectDaily(
+  claudeDir: string,
+  fromMs: number,
+  includeSubagents = true
+): Record<string, TokenBucket> {
+  const projectsRoot = path.join(claudeDir, "projects");
+  const out: Record<string, TokenBucket> = {};
+  const p2 = (n: number) => String(n).padStart(2, "0");
+  const dayKey = (ms: number) => {
+    const d = new Date(ms);
+    return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+  };
+
+  // fromMs の当日0時より後に触られたファイルだけ読む
+  const fromDay = new Date(fromMs);
+  fromDay.setHours(0, 0, 0, 0);
+  const fromDayMs = fromDay.getTime();
+
+  // 走査範囲は collectUsage と必ず揃える。片方だけサブエージェントを含めると
+  // 「今日」(collectUsage由来)と過去日(この関数由来)で段差が出てグラフが嘘になる。
+  const files = listSessionFiles(projectsRoot, fromDayMs, includeSubagents).map((f) => f.file);
+
+  for (const file of files) {
+    let text: string;
+    try {
+      text = fs.readFileSync(file, "utf8");
+    } catch {
+      continue;
+    }
+    for (const raw of text.split("\n")) {
+      if (raw.indexOf('"usage"') === -1) continue;
+      let obj: { timestamp?: string; message?: { model?: string; usage?: RawUsage } };
+      try {
+        obj = JSON.parse(raw);
+      } catch {
+        continue;
+      }
+      const u = obj.message?.usage;
+      if (!u || !obj.timestamp) continue;
+      const t = Date.parse(obj.timestamp);
+      if (Number.isNaN(t) || t < fromMs) continue;
+      const model = obj.message?.model || "unknown";
+      const k = dayKey(t);
+      const e = (out[k] ||= emptyBucket());
+      addLine(e, model, u);
+    }
+  }
+  return out;
 }

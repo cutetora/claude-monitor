@@ -1449,3 +1449,593 @@ footer {
   opacity: 0.8;
   margin-top: 1px;
 }
+
+/* ===== 使い倒し度（プラン枠の消化履歴） ===== */
+.quota-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 8px 0;
+}
+.quota-tools .mini-btn {
+  margin-left: 0;
+}
+#codex-toggle {
+  margin-left: auto;
+}
+.quota-card {
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.25));
+  border-radius: 6px;
+  padding: 8px;
+  margin-bottom: 8px;
+}
+.quota-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.quota-head .qtitle {
+  font-weight: 600;
+}
+.quota-head .qplan {
+  font-size: 10px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--vscode-badge-background, rgba(128, 128, 128, 0.25));
+  color: var(--vscode-badge-foreground, var(--vscode-foreground));
+}
+.quota-head .qmoney {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground, #888);
+}
+.qlive {
+  font-size: 11px;
+  margin-bottom: 6px;
+  color: var(--vscode-descriptionForeground, #888);
+}
+.qlive b.ok { color: var(--vscode-charts-green, #3fb950); }
+.qlive b.low { color: var(--vscode-charts-blue, #519aba); }
+.qlive b.warn { color: var(--vscode-charts-orange, #d18616); }
+.qlive b.danger { color: var(--vscode-errorForeground, #f14c4c); }
+.qlive b.none { color: var(--vscode-descriptionForeground, #888); }
+.qsrc {
+  margin-left: 6px;
+  font-size: 10px;
+  opacity: 0.7;
+}
+.quota-metrics {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.qmetric {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.12));
+}
+.qm-label {
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground, #888);
+}
+.qm-value {
+  font-size: 15px;
+  font-weight: 600;
+  font-family: var(--vscode-editor-font-family, monospace);
+}
+.qm-value.ok { color: var(--vscode-charts-green, #3fb950); }
+.qm-value.low { color: var(--vscode-charts-blue, #519aba); }
+.qm-value.warn { color: var(--vscode-charts-orange, #d18616); }
+.qm-value.danger { color: var(--vscode-errorForeground, #f14c4c); }
+.qm-value.none { color: var(--vscode-descriptionForeground, #888); }
+.qm-sub {
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground, #888);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.qchart {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 56px;
+  padding: 0 1px;
+  border-bottom: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.25));
+}
+.qbar-slot {
+  flex: 1 1 0;
+  min-width: 2px;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  background: var(--vscode-progressBar-background, rgba(128, 128, 128, 0.12));
+  border-radius: 2px 2px 0 0;
+}
+.qbar {
+  width: 100%;
+  min-height: 1px;
+  border-radius: 2px 2px 0 0;
+  background: var(--vscode-charts-blue, #519aba);
+}
+.qbar.ok { background: var(--vscode-charts-green, #3fb950); }
+.qbar.low { background: var(--vscode-charts-blue, #519aba); }
+.qbar.warn { background: var(--vscode-charts-orange, #d18616); }
+.qbar.danger { background: var(--vscode-errorForeground, #f14c4c); }
+.qbar.none { background: transparent; }
+/* ログから後追いで埋めた区間は薄く＝実測ではないことを見た目で分ける */
+.qbar.est { opacity: 0.45; }
+.qlabels {
+  display: flex;
+  gap: 2px;
+  margin-top: 2px;
+}
+.qlabel {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 9px;
+  color: var(--vscode-descriptionForeground, #888);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.qnote {
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--vscode-descriptionForeground, #888);
+  margin-top: 6px;
+}
+.qnote.warn-note {
+  color: var(--vscode-charts-yellow, #d7a942);
+}
+
+/* ===== プラン階層の比較（Pro / Max のどっちが正解か） ===== */
+.tier-block {
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.25));
+  border-radius: 6px;
+  padding: 8px;
+  margin-bottom: 8px;
+}
+.tier-title {
+  font-size: 11px;
+  font-weight: 600;
+  margin-bottom: 4px;
+  color: var(--vscode-descriptionForeground, #888);
+}
+.tier-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.tier-table th {
+  text-align: right;
+  font-weight: 400;
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground, #888);
+  padding: 2px 4px;
+  border-bottom: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.25));
+}
+.tier-table th:first-child,
+.tier-table td:first-child {
+  text-align: left;
+}
+.tier-table td {
+  padding: 3px 4px;
+  text-align: right;
+  border-bottom: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.12));
+}
+.tier-table tr:last-child td {
+  border-bottom: none;
+}
+.tier-table .tier-name {
+  white-space: nowrap;
+}
+.tier-table .tier-verdict {
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground, #888);
+  white-space: nowrap;
+}
+/* 足りないプランは赤系で沈める＝選択肢から外れることが一目で分かる */
+.tier-table tr.insufficient td {
+  color: var(--vscode-errorForeground, #f14c4c);
+  opacity: 0.85;
+}
+.tier-table tr.is-current td {
+  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.14));
+  font-weight: 600;
+}
+.tier-advice {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.tier-advice b.ok {
+  color: var(--vscode-charts-green, #3fb950);
+}
+.tier-advice b.danger {
+  color: var(--vscode-errorForeground, #f14c4c);
+}
+.tier-block code {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 10px;
+}
+
+/* ===== 一番上の Codex 追加ボタン ===== */
+#topbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 0 8px;
+}
+.top-btn {
+  font-size: 11px;
+  padding: 3px 10px;
+  border-radius: 4px;
+  border: 1px dashed var(--vscode-panel-border, rgba(128, 128, 128, 0.5));
+  background: transparent;
+  color: var(--vscode-descriptionForeground, #888);
+  cursor: pointer;
+}
+.top-btn:hover {
+  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2));
+  color: var(--vscode-foreground);
+}
+.top-btn.active {
+  border-style: solid;
+  background: var(--vscode-button-background, #0e639c);
+  color: var(--vscode-button-foreground, #fff);
+}
+
+/* ===== プラン比較: 実測 / 予測 の2本立て ===== */
+.tier-table .tier-proj {
+  color: var(--vscode-charts-purple, #b180d7);
+}
+.tier-basis {
+  display: inline-block;
+  min-width: 56px;
+  font-size: 10px;
+  padding: 0 4px;
+  margin-right: 4px;
+  border-radius: 3px;
+  text-align: center;
+  background: var(--vscode-badge-background, rgba(128, 128, 128, 0.25));
+  color: var(--vscode-badge-foreground, var(--vscode-foreground));
+}
+.conf {
+  font-size: 10px;
+  margin-left: 4px;
+  color: var(--vscode-descriptionForeground, #888);
+}
+.conf.ok {
+  color: var(--vscode-charts-green, #3fb950);
+}
+.conf.warn {
+  color: var(--vscode-charts-yellow, #d7a942);
+}
+
+/* ===== エージェント ===== */
+.ag-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 11px;
+}
+.ag-row:hover {
+  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2));
+}
+.ag-row.selected {
+  background: var(--vscode-list-activeSelectionBackground, rgba(128, 128, 128, 0.3));
+}
+.ag-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: var(--vscode-descriptionForeground, #888);
+}
+.ag-dot.running {
+  background: var(--vscode-charts-green, #3fb950);
+  box-shadow: 0 0 4px var(--vscode-charts-green, #3fb950);
+}
+.ag-dot.stalled {
+  background: var(--vscode-charts-orange, #d18616);
+}
+.ag-dot.done {
+  background: var(--vscode-charts-blue, #519aba);
+}
+.ag-type {
+  flex: 0 0 auto;
+  font-size: 10px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--vscode-badge-background, rgba(128, 128, 128, 0.25));
+  color: var(--vscode-badge-foreground, var(--vscode-foreground));
+  white-space: nowrap;
+}
+.ag-wf {
+  flex: 0 0 auto;
+  font-size: 9px;
+  padding: 0 3px;
+  border-radius: 3px;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.4));
+  color: var(--vscode-descriptionForeground, #888);
+}
+.ag-desc {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ag-now {
+  flex: 0 0 auto;
+  font-size: 10px;
+  color: var(--vscode-charts-green, #3fb950);
+}
+.ag-tok {
+  flex: 0 0 auto;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--vscode-descriptionForeground, #888);
+}
+.ag-kv {
+  display: flex;
+  gap: 8px;
+  font-size: 11px;
+  padding: 1px 0;
+}
+.ag-kv > span {
+  flex: 0 0 84px;
+  color: var(--vscode-descriptionForeground, #888);
+}
+.ag-kv > b {
+  flex: 1 1 auto;
+  min-width: 0;
+  word-break: break-word;
+}
+.ag-last {
+  margin-top: 6px;
+}
+.ag-last-h {
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground, #888);
+}
+.ag-last-b {
+  font-size: 11px;
+  line-height: 1.5;
+  max-height: 120px;
+  overflow-y: auto;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: var(--vscode-textBlockQuote-background, rgba(128, 128, 128, 0.1));
+}
+.count-badge.live {
+  background: var(--vscode-charts-green, #3fb950);
+  color: var(--vscode-editor-background, #1e1e1e);
+}
+
+/* ===== スキル候補 ===== */
+.sk-row {
+  padding: 5px 6px;
+  margin-bottom: 4px;
+  border-radius: 4px;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.25));
+}
+/* 既存skillがカバー済みっぽいものは沈める */
+.sk-row.covered {
+  opacity: 0.5;
+}
+.sk-steps {
+  font-size: 11px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+.sk-steps code {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 10px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.15));
+}
+.sk-meta {
+  margin-top: 3px;
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground, #888);
+}
+.sk-covered {
+  color: var(--vscode-charts-yellow, #d7a942);
+}
+
+/* ===== エージェントのまとまり（何個中いくつ終わったか） ===== */
+.ag-group {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground, #888);
+}
+.ag-gkind {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border-radius: 3px;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.4));
+}
+.ag-glabel {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ag-gprog {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+.agent-share {
+  color: var(--vscode-descriptionForeground, #888);
+}
+
+/* 推定した表示名は実データではないので少し薄く出す */
+.ag-desc.derived {
+  font-style: italic;
+  opacity: 0.85;
+}
+.ag-derived-note {
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--vscode-descriptionForeground, #888);
+}
+
+/* ===== 振り分け（ルーティング表と当たり外れ） ===== */
+.route-h {
+  font-size: 11px;
+  font-weight: 600;
+  margin: 6px 0 4px;
+  color: var(--vscode-descriptionForeground, #888);
+}
+.route-pend {
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.25));
+  border-radius: 4px;
+  padding: 5px 6px;
+  margin-bottom: 4px;
+}
+.rp-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 10px;
+}
+.rp-to {
+  padding: 0 5px;
+  border-radius: 3px;
+  font-weight: 600;
+  color: var(--vscode-badge-foreground, var(--vscode-foreground));
+  background: var(--vscode-badge-background, rgba(128, 128, 128, 0.25));
+}
+.rp-to.claude {
+  background: var(--vscode-charts-orange, #d18616);
+  color: #1e1e1e;
+}
+.rp-to.codex {
+  background: var(--vscode-charts-green, #3fb950);
+  color: #1e1e1e;
+}
+.rp-dom {
+  flex: 1 1 auto;
+  color: var(--vscode-descriptionForeground, #888);
+}
+.rp-time {
+  flex: 0 0 auto;
+  color: var(--vscode-descriptionForeground, #888);
+}
+.rp-task {
+  font-size: 11px;
+  margin: 3px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-btns {
+  display: flex;
+  gap: 4px;
+}
+.rp-btns .mini-btn {
+  margin-left: 0;
+}
+.route-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.route-table th {
+  text-align: left;
+  font-weight: 400;
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground, #888);
+  padding: 2px 4px;
+  border-bottom: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.25));
+}
+.route-table td {
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.12));
+}
+.route-table tr:last-child td {
+  border-bottom: none;
+}
+.route-table .rt-dom {
+  cursor: help;
+}
+.rt-rec.claude {
+  color: var(--vscode-charts-orange, #d18616);
+}
+.rt-rec.codex {
+  color: var(--vscode-charts-green, #3fb950);
+}
+.rt-conf {
+  text-align: center;
+}
+/* 確度「低」は誤差範囲＝当てにしすぎない、と見た目で伝える */
+.conf-low {
+  color: var(--vscode-charts-yellow, #d7a942);
+}
+.conf-high {
+  color: var(--vscode-charts-green, #3fb950);
+}
+.rt-hit,
+.rt-measured {
+  text-align: right;
+}
+/* 表と実績が食い違った行＝一番見たいもの */
+.route-table tr.conflict td {
+  background: rgba(215, 169, 66, 0.14);
+  font-weight: 600;
+}
+
+/* ===== 使い倒し度の超簡易表示 ===== */
+.quota-card.ultra {
+  padding: 6px 8px;
+  margin-bottom: 4px;
+}
+.qultra-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--vscode-descriptionForeground, #888);
+}
+.qultra-line b {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 13px;
+}
+.qultra-line b.ok { color: var(--vscode-charts-green, #3fb950); }
+.qultra-line b.low { color: var(--vscode-charts-blue, #519aba); }
+.qultra-line b.warn { color: var(--vscode-charts-orange, #d18616); }
+.qultra-line b.danger { color: var(--vscode-errorForeground, #f14c4c); }
+.qultra-line b.none { color: var(--vscode-descriptionForeground, #888); }
+.tier-block.ultra {
+  padding: 5px 8px;
+  margin-bottom: 4px;
+}
+
+/* 振り分けから Codex へ渡すボタンは、評価ボタンと役割が違うので色を分ける */
+.rp-btns .ropen {
+  margin-left: auto;
+  border-color: var(--vscode-charts-green, #3fb950);
+  color: var(--vscode-charts-green, #3fb950);
+}
+.rp-btns .ropen:hover {
+  background: var(--vscode-charts-green, #3fb950);
+  color: var(--vscode-editor-background, #1e1e1e);
+}

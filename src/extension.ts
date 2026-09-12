@@ -5,7 +5,9 @@ import { resolveClaudeDir } from "./data/paths";
 import { setupClaudeCodeTodo } from "./setupIntegration";
 
 export function activate(context: vscode.ExtensionContext) {
-  const provider = new MonitorViewProvider(context.extensionUri);
+  // 枠消化の履歴は globalStorage に貯める（拡張の再インストールで消えない領域）
+  const provider = new MonitorViewProvider(context.extensionUri, context.globalStorageUri);
+  context.subscriptions.push({ dispose: () => provider.dispose() });
 
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(

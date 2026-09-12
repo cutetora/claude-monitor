@@ -33,6 +33,10 @@
   let viewMode = prev.viewMode || (prev.compact ? "compact" : "full");
   let lastUsage = null, lastLimits = null, lastCost = null, lastResets = null, lastMonthly = null;
   let lastPlanUsd = 0, lastMonthlyCost = null, lastUsdJpy = null, lastPlanTaxIncl = false, lastContextMax = 1000000;
+  let lastPlanName = "";
+  let lastAgents = [];
+  let selectedAgentId = prev.selectedAgentId || null;
+  let quotaUltra = !!prev.quotaUltra; // 使い倒し度の超簡易表示
   let allDone = []; // 完了系（running以外）の全配列
   let collapsedGroups = prev.collapsedGroups || {}; // TODOグループの畳み状態(project→true)
   let archiveOpen = prev.archiveOpen || {}; // アーカイブ(完了)の展開状態(projkey→true)
@@ -77,6 +81,26 @@
   const realBtn = document.getElementById("usage-real");
   if (realBtn) {
     realBtn.addEventListener("click", () => vscode.postMessage({ type: "toggleOAuthUsage" }));
+  }
+  document.querySelectorAll(".qrange").forEach((b) => {
+    b.addEventListener("click", () => vscode.postMessage({ type: "setQuotaRange", range: b.dataset.range }));
+  });
+  const codexBtn = document.getElementById("codex-toggle");
+  if (codexBtn) {
+    codexBtn.addEventListener("click", () => vscode.postMessage({ type: "toggleCodex" }));
+  }
+  const quotaUltraBtn = document.getElementById("quota-ultra");
+  if (quotaUltraBtn) {
+    quotaUltraBtn.addEventListener("click", () => {
+      quotaUltra = !quotaUltra;
+      save();
+      // 再描画は最後に受け取ったデータで行う（サーバー往復を挟まない）
+      renderQuota(lastQuota, lastCodex, lastTiers);
+    });
+  }
+  const codexAddBtn = document.getElementById("codex-add");
+  if (codexAddBtn) {
+    codexAddBtn.addEventListener("click", () => vscode.postMessage({ type: "toggleCodex" }));
   }
   const mcpIntervalInput = document.getElementById("mcp-interval");
   if (mcpIntervalInput) {
@@ -143,7 +167,7 @@
   });
 
   function saveState() {
-    vscode.setState({ oldOpen, selectedId, viewMode, collapsedGroups, archiveOpen, expandedTodos, collapsedSections, sectionOrder, sortMode, todoView });
+    vscode.setState({ oldOpen, selectedId, selectedAgentId, quotaUltra, viewMode, collapsedGroups, archiveOpen, expandedTodos, collapsedSections, sectionOrder, sortMode, todoView });
   }
 
   // ===== セクションのドラッグ&ドロップ並べ替え =====
@@ -641,18 +665,26 @@
       const cx = u.context && u.context.tokens > 0
         ? `<div class="ultra-rate">文脈 ${fmtTokens(u.context.tokens)} / ${fmtTokens(lastContextMax)} (${Math.min(100, Math.round(u.context.tokens / lastContextMax * 100))}%)</div>`
         : "";
+      // 超簡易は 5時間窓だけ。週間は「今すぐの判断」に効かないので出さない。
       usageBody.innerHTML =
         `<div class="ultra-rate">レート ${fmtTokens(rate)}/時（実効）</div>` +
         cx +
         ultraLine("5h", u.window5h.effective, limits.limit5h, 5, rate, limits.realPct5h) +
-        resetBarHtml(reset5hRemaining(u, resets)) + // 使用量→リセット の順
-        ultraLine("週", u.weekly.effective, limits.limitWeekly, 7 * 24, rate, limits.realPctWeekly) +
-        scopedWeeklyHtml(limits.weeklyScoped);
+        resetBarHtml(reset5hRemaining(u, resets)); // 使用量→リセット の順
       applyBarWidths(usageBody);
       return;
     }
 
     const rateLine = `<div class="rate-line" title="cache読込を除く実効トークン">消費レート: <b>${fmtTokens(rate)}/時</b>（直近1h・実効）</div>`;
+
+    // サブエージェントの消費は親ログに入らないので別集計。合算しているぶんの内訳を出す。
+    const ag = u.agentEffective || { window5h: 0, weekly: 0, today: 0 };
+    const agLine =
+      u.includedSubagents && ag.weekly > 0
+        ? `<div class="rate-line agent-share" title="Agentツールで起動した子タスクの消費。親セッションのログには入らないので別途合算している">` +
+          `うちエージェント: 5h <b>${fmtTokens(ag.window5h)}</b> / 週 <b>${fmtTokens(ag.weekly)}</b>` +
+          `（週の ${u.weekly.effective > 0 ? Math.round((ag.weekly / u.weekly.effective) * 100) : 0}%）</div>`
+        : "";
 
     // 現在のコンテキスト使用量（最新メッセージの文脈サイズ）
     let ctxBlock = "";
@@ -685,6 +717,7 @@
 
     usageBody.innerHTML =
       rateLine +
+      agLine +
       ctxBlock +
       bucketBlock("5時間窓", u.window5h, {
         cost: cost.window5h,
@@ -1245,6 +1278,672 @@
     todoGroups.querySelectorAll(".td-note").forEach(autoGrowTextarea);
   }
 
+  /** data-h を持つ要素に高さ(%)を流し込む。CSPでインラインstyleが使えないためJSで当てる。 */
+  function applyBarHeights(root) {
+    root.querySelectorAll("[data-h]").forEach((el) => {
+      const h = Math.max(0, Math.min(100, Number(el.dataset.h) || 0));
+      el.style.height = h + "%";
+    });
+  }
+
+  function fmtPct(v) {
+    return v == null ? "—" : Math.round(v) + "%";
+  }
+  function fmtUsd(v) {
+    if (v == null) return "—";
+    if (v >= 100) return "$" + Math.round(v).toLocaleString();
+    if (v >= 10) return "$" + v.toFixed(1);
+    return "$" + v.toFixed(2);
+  }
+  function utilClass(v) {
+    if (v == null) return "none";
+    if (v >= 80) return "danger";
+    if (v >= 50) return "warn";
+    if (v >= 20) return "ok";
+    return "low";
+  }
+
+  /**
+   * 「使い倒し度」1プロバイダぶんのカード。
+   * 指標は2本: 枠消化率(払った枠の何%を使ったか) と 元取り倍率(API換算$ ÷ 実支払$)。
+   * 前者はスナップショットが要る＝収集開始より前は出せない。後者はログから遡れる＝推定。
+   */
+  function quotaCard(title, planName, planUsd, sum, points, key, liveNote) {
+    const bars = points
+      .map((p) => {
+        const v = key === "c" ? p.c5 : p.x5;
+        const tok = key === "c" ? p.ctok : p.xtok;
+        const usd = key === "c" ? p.cusd : p.xusd;
+        const cls = utilClass(v);
+        const tip =
+          p.label +
+          "\n枠消化率: " +
+          fmtPct(v) +
+          "\n実効トークン: " +
+          fmtTokens(tok) +
+          "\nAPI換算: " +
+          fmtUsd(usd) +
+          (p.est ? "\n（ログからの推定・%は未収集）" : "");
+        return (
+          `<div class="qbar-slot" title="${esc(tip)}">` +
+          `<div class="qbar ${cls}${p.est ? " est" : ""}" data-h="${v == null ? 0 : Math.round(v)}"></div>` +
+          `</div>`
+        );
+      })
+      .join("");
+
+    // ラベルは詰まるので等間隔に間引く
+    const step = Math.max(1, Math.ceil(points.length / 8));
+    const labels = points
+      .map((p, i) => `<span class="qlabel">${i % step === 0 ? esc(p.label) : ""}</span>`)
+      .join("");
+
+    const ratio = sum.ratio == null ? "—" : sum.ratio.toFixed(1) + "倍";
+    const ratioClsEarly = sum.ratio == null ? "none" : sum.ratio >= 2 ? "ok" : sum.ratio >= 1 ? "warn" : "danger";
+
+    // 超簡易: 数字だけ。グラフ・ラベル・注記は出さない
+    if (quotaUltra) {
+      return (
+        `<div class="quota-card ultra">` +
+        `<div class="quota-head"><span class="qtitle">${esc(title)}</span>` +
+        `<span class="qplan">${esc(planName || "プラン不明")}</span>` +
+        `<span class="qmoney">${planUsd > 0 ? "$" + planUsd + "/月" : "—"}</span></div>` +
+        (liveNote ? `<div class="qlive">${liveNote}</div>` : "") +
+        `<div class="qultra-line">` +
+        `<span title="5時間窓の使用率の期間平均">消化 <b class="${utilClass(sum.avgUtil)}">${fmtPct(sum.avgUtil)}</b></span>` +
+        `<span title="期間中の最大">最大 <b class="${utilClass(sum.maxUtil)}">${fmtPct(sum.maxUtil)}</b></span>` +
+        `<span title="API従量換算$ ÷ 期間按分したプラン支払$">元取り <b class="${ratioClsEarly}">${esc(ratio)}</b></span>` +
+        `<span title="期間内の実効トークン">${fmtTokens(sum.tokens)}</span>` +
+        `</div></div>`
+      );
+    }
+
+    const ratioCls = sum.ratio == null ? "none" : sum.ratio >= 2 ? "ok" : sum.ratio >= 1 ? "warn" : "danger";
+    const covered =
+      sum.totalDays > 0 && sum.coveredDays < sum.totalDays
+        ? `<div class="qnote">この期間の ${sum.coveredDays}/${sum.totalDays} 区間しかデータがありません</div>`
+        : "";
+
+    return (
+      `<div class="quota-card">` +
+      `<div class="quota-head"><span class="qtitle">${esc(title)}</span>` +
+      `<span class="qplan">${esc(planName || "プラン不明")}</span>` +
+      `<span class="qmoney">${planUsd > 0 ? "$" + planUsd + "/月" : "—"}</span></div>` +
+      (liveNote ? `<div class="qlive">${liveNote}</div>` : "") +
+      `<div class="quota-metrics">` +
+      `<div class="qmetric" title="5時間窓の使用率の期間平均。払った枠の何%を実際に使ったか">` +
+      `<span class="qm-label">枠消化率</span>` +
+      `<span class="qm-value ${utilClass(sum.avgUtil)}">${fmtPct(sum.avgUtil)}</span>` +
+      `<span class="qm-sub">最大 ${fmtPct(sum.maxUtil)}</span></div>` +
+      `<div class="qmetric" title="API従量換算した金額 ÷ 期間按分したプラン支払額。定額プランで何倍使い倒したか">` +
+      `<span class="qm-label">元取り倍率</span>` +
+      `<span class="qm-value ${ratioCls}">${ratio}</span>` +
+      `<span class="qm-sub">${fmtUsd(sum.apiUsd)} / ${fmtUsd(sum.planUsd)}</span></div>` +
+      `<div class="qmetric" title="期間内の実効トークン（cache読込を除く）">` +
+      `<span class="qm-label">実効トークン</span>` +
+      `<span class="qm-value">${fmtTokens(sum.tokens)}</span>` +
+      `<span class="qm-sub">&nbsp;</span></div>` +
+      `</div>` +
+      `<div class="qchart">${bars}</div>` +
+      `<div class="qlabels">${labels}</div>` +
+      covered +
+      `</div>`
+    );
+  }
+
+  /**
+   * 振り分け表と、その当たり外れ。
+   * 表の推奨はベンチ由来の「仮説」なので、実績と食い違ったらそれを目立たせる。
+   * ○=振り先が正解 / ×=もう片方が良かった / △=どちらでも同じ。
+   */
+  function renderRouting(r) {
+    const pend = document.getElementById("route-pending");
+    const tbl = document.getElementById("route-table");
+    const badge = document.getElementById("route-hit");
+    if (!pend || !tbl) return;
+    if (!r) {
+      tbl.innerHTML = `<div class="empty-msg">台帳を保存できません（storage 未初期化）</div>`;
+      pend.innerHTML = "";
+      if (badge) badge.textContent = "—";
+      return;
+    }
+    if (badge) {
+      badge.textContent =
+        r.hitRate == null ? `0/${r.totalLogged}` : `${Math.round(r.hitRate * 100)}% (${r.totalEvaluated})`;
+    }
+
+    // 未評価 ---------------------------------------------------------------
+    if (!r.pending.length) {
+      pend.innerHTML = r.totalLogged
+        ? `<div class="qnote">未評価の振り分けはありません。</div>`
+        : `<div class="empty-msg">まだ振り分けの記録がありません。<code>/route</code> で投げると1件ずつ溜まるよ。</div>`;
+    } else {
+      pend.innerHTML =
+        `<div class="route-h">未評価 ${r.pending.length}件 — どっちが正しかった？</div>` +
+        r.pending
+          .map(
+            (e) =>
+              `<div class="route-pend" data-id="${esc(e.id)}">` +
+              `<div class="rp-top"><span class="rp-to ${esc(e.routed)}">${e.routed === "claude" ? "Claude" : "Codex"}</span>` +
+              `<span class="rp-dom">${esc(e.domain)}</span>` +
+              `<span class="rp-time">${esc(relTime(e.t))}</span></div>` +
+              `<div class="rp-task" title="${esc(e.task)}">${esc(e.task)}</div>` +
+              `<div class="rp-btns">` +
+              `<button class="rv mini-btn" data-v="win" title="振り分け先で正解だった">○ 正解</button>` +
+              `<button class="rv mini-btn" data-v="lose" title="もう片方のほうが良かった">× 外れ</button>` +
+              `<button class="rv mini-btn" data-v="draw" title="どちらでも同じだった">△ 同等</button>` +
+              // Codex に振ったものは、その場で Codex パネルを開いて渡せるようにする
+              (e.routed === "codex"
+                ? `<button class="ropen mini-btn" title="Codex パネルを開き、タスク文をクリップボードに入れる">→ Codexで開く</button>`
+                : "") +
+              `</div></div>`
+          )
+          .join("");
+      pend.querySelectorAll(".route-pend").forEach((el) => {
+        el.querySelectorAll(".rv").forEach((b) => {
+          b.addEventListener("click", () =>
+            vscode.postMessage({ type: "routeVerdict", id: el.dataset.id, verdict: b.dataset.v })
+          );
+        });
+        const open = el.querySelector(".ropen");
+        if (open) {
+          open.addEventListener("click", () =>
+            vscode.postMessage({ type: "openInCodex", id: el.dataset.id })
+          );
+        }
+      });
+    }
+
+    // 表 -------------------------------------------------------------------
+    const rows = r.rules
+      .map((d) => {
+        const rec = d.recommend === "claude" ? "Claude" : "Codex";
+        const conf = d.confidence === "high" ? "高" : d.confidence === "medium" ? "中" : "低";
+        const actual =
+          d.evaluated === 0
+            ? "—"
+            : `${Math.round((d.hitRate || 0) * 100)}% (${d.win}/${d.evaluated})`;
+        const measured = d.measured ? (d.measured === "claude" ? "Claude" : "Codex") : "";
+        return (
+          `<tr class="${d.conflict ? "conflict" : ""}">` +
+          `<td class="rt-dom" title="${esc(d.basis)}">${esc(d.label)}</td>` +
+          `<td class="rt-rec ${esc(d.recommend)}">${esc(rec)}</td>` +
+          `<td class="rt-conf conf-${esc(d.confidence)}">${esc(conf)}</td>` +
+          `<td class="rt-hit">${esc(actual)}</td>` +
+          `<td class="rt-measured">${esc(measured)}</td>` +
+          `</tr>`
+        );
+      })
+      .join("");
+
+    const conflicts = r.rules.filter((d) => d.conflict);
+    const warn = conflicts.length
+      ? `<div class="qnote warn-note">実績が表とズレてる分野: ` +
+        conflicts.map((d) => `<b>${esc(d.label)}</b>（実測は ${d.measured === "claude" ? "Claude" : "Codex"}）`).join(" / ") +
+        `。表を書き換える価値があるよ。</div>`
+      : "";
+
+    // 機能の有無で決まる項目は、性能比較とは別枠で出す（評価しても意味が無い）
+    const exc = (r.exclusive || [])
+      .map(
+        (d) =>
+          `<tr><td class="rt-dom" title="${esc(d.basis)}">${esc(d.label)}</td>` +
+          `<td class="rt-rec ${esc(d.recommend)}">${d.recommend === "claude" ? "Claude" : "Codex"}のみ</td></tr>`
+      )
+      .join("");
+    const excBlock = exc && !quotaUltra
+      ? `<div class="route-h">機能の有無で決まるもの（性能比較ではない）</div>` +
+        `<table class="route-table exclusive"><tbody>${exc}</tbody></table>` +
+        `<div class="qnote">こちらは二択なので確度の概念が無く、評価もしない。分野名にカーソルで注意点が出るよ。</div>`
+      : "";
+
+    tbl.innerHTML =
+      excBlock +
+      `<div class="route-h">振り分け表（分野名にカーソルで根拠）</div>` +
+      `<table class="route-table"><thead><tr>` +
+      `<th>分野</th><th>推奨</th><th title="根拠の強さ。低=誤差範囲、実績で決めるべき">確度</th>` +
+      `<th title="振り分けが当たった率">的中</th><th title="実績から見た推奨（5件以上で確定）">実測</th>` +
+      `</tr></thead><tbody>${rows}</tbody></table>` +
+      warn +
+      `<div class="qnote">推奨はベンチ由来の<b>仮説</b>。確度「低」は誤差範囲なので、実績が溜まったら実測を優先してね。` +
+      `表は <code>~/.claude/claude-monitor-routing.json</code> で丸ごと差し替えできるよ。</div>`;
+  }
+
+  /**
+   * サブエージェント一覧。行をクリックすると詳細（進捗）を開く。
+   * 実行中か完了かは親セッションに tool_result が返ったかで決まる（agents.ts 参照）。
+   */
+  function renderAgents(list) {
+    const box = document.getElementById("agent-list");
+    const countEl = document.getElementById("agent-count");
+    if (!box) return;
+    lastAgents = list || [];
+    const running = lastAgents.filter((a) => a.status === "running").length;
+    if (countEl) {
+      countEl.textContent = running > 0 ? `${running}/${lastAgents.length}` : String(lastAgents.length);
+      countEl.classList.toggle("live", running > 0);
+    }
+    if (!lastAgents.length) {
+      box.innerHTML = `<div class="empty-msg">直近のサブエージェントはありません</div>`;
+      renderAgentDetail();
+      return;
+    }
+
+    // ワークフロー／セッション単位でまとめる。まとまりの中では「何個中いくつ終わったか」
+    // が分かるので、ワークフローの進捗と同じ見方ができる。
+    const groups = [];
+    const byKey = new Map();
+    for (const a of lastAgents) {
+      const key = a.workflowId || a.session;
+      let g = byKey.get(key);
+      if (!g) {
+        g = {
+          key,
+          isWf: !!a.workflowId,
+          label: a.workflowId ? a.workflowId : baseName(a.project),
+          items: [],
+        };
+        byKey.set(key, g);
+        groups.push(g);
+      }
+      g.items.push(a);
+    }
+
+    box.innerHTML = groups
+      .map((g) => {
+        const done = g.items.filter((a) => a.status === "done").length;
+        const run = g.items.filter((a) => a.status === "running").length;
+        const total = g.items.length;
+        const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+        const cls = run > 0 ? "ok" : done === total ? "" : "warn";
+        const head =
+          `<div class="ag-group">` +
+          `<span class="ag-gkind">${g.isWf ? "WF" : "会話"}</span>` +
+          `<span class="ag-glabel" title="${esc(g.key)}">${esc(g.label)}</span>` +
+          `<span class="ag-gprog">${done}/${total}${run > 0 ? ` ・実行中${run}` : ""}</span>` +
+          `</div>` +
+          `<div class="bar gauge ${cls} mini"><span data-w="${pct}"></span></div>`;
+        const rows = g.items
+          .map((a) => {
+            const dot =
+              a.status === "running" ? "running" : a.status === "stalled" ? "stalled" : "done";
+            // description が無いワークフロー配下は推定名。~ を付けて推定と分かるようにする
+            const label = a.label || a.agentType;
+            const mark = a.labelDerived ? "~" : "";
+            const now =
+              a.status === "running" && a.lastTool ? `<span class="ag-now">${esc(a.lastTool)}</span>` : "";
+            return (
+              `<div class="ag-row${selectedAgentId === a.id ? " selected" : ""}" data-id="${esc(a.id)}">` +
+              `<span class="ag-dot ${dot}"></span>` +
+              `<span class="ag-type">${esc(a.agentType)}</span>` +
+              `<span class="ag-desc${a.labelDerived ? " derived" : ""}" title="${esc(label)}">${esc(mark + label)}</span>` +
+              now +
+              `<span class="ag-tok">${fmtTokens(a.tokens.effective)}</span>` +
+              `</div>`
+            );
+          })
+          .join("");
+        return head + rows;
+      })
+      .join("");
+    applyBarWidths(box);
+    box.querySelectorAll(".ag-row").forEach((el) => {
+      el.addEventListener("click", () => {
+        selectedAgentId = selectedAgentId === el.dataset.id ? null : el.dataset.id;
+        save();
+        renderAgents(lastAgents);
+      });
+    });
+    renderAgentDetail();
+  }
+
+  function renderAgentDetail() {
+    const d = document.getElementById("agent-detail");
+    if (!d) return;
+    const a = lastAgents.find((x) => x.id === selectedAgentId);
+    if (!a) {
+      d.classList.add("hidden");
+      d.innerHTML = "";
+      return;
+    }
+    d.classList.remove("hidden");
+    const statusText =
+      a.status === "running" ? "実行中" : a.status === "stalled" ? "停止？（一定時間 更新なし）" : "完了";
+    const rows = [
+      ["状態", statusText],
+      ["種類", a.agentType],
+      ["モデル", (a.model || "—") + (a.effort ? ` / effort ${a.effort}` : "")],
+      ["経過", fmtDuration(a.durationMs / 3600000)],
+      ["やりとり", `${a.turns} 回`],
+      ["ツール", `${a.toolCalls} 回` + (a.toolNames.length ? `（${a.toolNames.join(", ")}）` : "")],
+      ["直近のツール", a.lastTool || "—"],
+      [
+        "トークン",
+        `実効 ${fmtTokens(a.tokens.effective)}（in ${fmtTokens(a.tokens.input)} / out ${fmtTokens(
+          a.tokens.output
+        )} / cache読 ${fmtTokens(a.tokens.cacheRead)}）`,
+      ],
+      ["プロジェクト", baseName(a.project)],
+    ];
+    if (a.workflowId) rows.push(["ワークフロー", a.workflowId]);
+    d.innerHTML =
+      `<div class="detail-h">${esc(a.label || a.agentType)}` +
+      (a.labelDerived ? ` <span class="ag-derived-note">（プロンプトから推定）</span>` : "") +
+      `</div>` +
+      rows
+        .map((r) => `<div class="ag-kv"><span>${esc(r[0])}</span><b>${esc(String(r[1]))}</b></div>`)
+        .join("") +
+      (a.lastText
+        ? `<div class="ag-last"><div class="ag-last-h">直近の出力</div><div class="ag-last-b">${esc(a.lastText)}</div></div>`
+        : "");
+  }
+
+  /**
+   * skill 化候補。「毎回おなじ順番で叩いているコマンド列」を出す。
+   * 既存 skill がカバーしていそうなものは薄く出して区別する。
+   */
+  function renderSkills(list) {
+    const box = document.getElementById("skill-list");
+    const countEl = document.getElementById("skill-count");
+    if (!box) return;
+    const items = list || [];
+    const fresh = items.filter((c) => !c.covered);
+    if (countEl) countEl.textContent = String(fresh.length);
+    if (!items.length) {
+      box.innerHTML = `<div class="empty-msg">繰り返しパターンはまだ見つかっていません（6時間ごとに再検出）</div>`;
+      return;
+    }
+    box.innerHTML = items
+      .map((c) => {
+        const steps = c.steps.map((s) => `<code>${esc(s)}</code>`).join(" → ");
+        const projects = c.projects.map((p) => esc(baseName(p))).join(", ");
+        return (
+          `<div class="sk-row${c.covered ? " covered" : ""}">` +
+          `<div class="sk-steps">${steps}</div>` +
+          `<div class="sk-meta">${c.sessions} セッションで繰り返し ・ 計${c.occurrences}回 ・ ${esc(projects)}` +
+          (c.covered ? ` ・ <span class="sk-covered">既存skillがカバー済みかも</span>` : "") +
+          `</div>` +
+          `</div>`
+        );
+      })
+      .join("");
+  }
+
+  /**
+   * Codex の使用量。Claude 側と違いトークン上限の較正が無く、
+   * サーバーが返す実測%がそのまま真値なので、ゲージは%を直接使う。
+   */
+  function renderCodexUsage(codex) {
+    const sec = document.getElementById("codex-usage");
+    const body = document.getElementById("codex-usage-body");
+    if (!sec || !body) return;
+    const on = !!(codex && codex.enabled);
+    sec.classList.toggle("hidden", !on);
+    const badge = document.getElementById("codex-plan-badge");
+    if (badge) badge.textContent = on && codex.plan ? codex.plan.name : "";
+    if (!on) return;
+
+    const real = codex.real;
+    const u = codex.usage;
+    if (!real && !u) {
+      body.innerHTML =
+        `<div class="empty-msg">使用量を取得できません。<code>codex login</code> 済みか確認してね。</div>`;
+      return;
+    }
+
+    const rate = u ? u.ratePerHour || 0 : 0;
+    const line = (label, pct, resetsAt) => {
+      const p = pct == null ? null : Math.min(100, Math.round(pct));
+      const cls = p == null ? "" : p >= 90 ? "danger" : p >= 70 ? "warn" : "ok";
+      const left = resetsAt ? remainHtml(resetsAt) : "";
+      return (
+        `<div class="ultra-row">` +
+        `<div class="ultra-line ${cls}">` +
+        `<span class="ul-label">${esc(label)}</span>` +
+        `<span class="ul-pct">${p == null ? "—" : p + "%"}</span>` +
+        `<span class="ul-max">${left}</span>` +
+        `</div>` +
+        `<div class="bar gauge ${cls} mini"><span data-w="${p == null ? 0 : p}"></span></div>` +
+        `</div>`
+      );
+    };
+
+    if (viewMode === "ultra") {
+      // Claude 側と揃えて 5時間窓のみ
+      body.innerHTML =
+        `<div class="ultra-rate">レート ${fmtTokens(rate)}/時（実効）</div>` +
+        line("5h", real ? real.primaryPct : null, real ? real.primaryResetsAt : null);
+      applyBarWidths(body);
+      return;
+    }
+
+    const cost = codex.cost || {};
+    const src = real ? `<span class="qsrc">${esc(real.source === "http" ? "HTTP" : "app-server")}</span>` : "";
+    let html =
+      `<div class="rate-line" title="cache読込を除く実効トークン">消費レート: <b>${fmtTokens(rate)}/時</b>（直近1h・実効）${src}</div>` +
+      line("5時間窓", real ? real.primaryPct : null, real ? real.primaryResetsAt : null) +
+      line("週次窓", real ? real.secondaryPct : null, real ? real.secondaryResetsAt : null);
+
+    if (u && viewMode === "full") {
+      const models = Object.entries(u.weekly.byModel || {})
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 4)
+        .map(([m, v]) => `<div class="proj-row2"><span>${esc(m)}</span><b>${fmtTokens(v)}</b></div>`)
+        .join("");
+      html +=
+        `<div class="usage-card">` +
+        `<div class="usage-head"><span>今日</span><b>${fmtTokens(u.today.effective)}</b></div>` +
+        `<div class="usage-sub">本日の実効トークン（総 ${fmtTokens(u.today.total)}）</div>` +
+        `</div>` +
+        `<div class="usage-card">` +
+        `<div class="usage-head"><span>週間 (直近7日)</span><b>${fmtTokens(u.weekly.effective)}</b></div>` +
+        `<div class="usage-sub">${u.sessions} セッション` +
+        (cost.weekly != null ? ` ・ API換算 ${fmtUsd(cost.weekly)}` : "") +
+        `</div>` +
+        (models ? `<div class="proj-break"><div class="proj-break-h">モデル別(週間)</div>${models}</div>` : "") +
+        `</div>`;
+    }
+    html += `<div class="qnote">使用率はサーバー実測。トークン数はローカルログ由来で、プランのメーターとは一致しないよ。</div>`;
+    body.innerHTML = html;
+    applyBarWidths(body);
+  }
+
+  /** リセットまでの残り時間を短く出す。 */
+  function remainHtml(atMs) {
+    if (!atMs) return "";
+    const left = atMs - Date.now();
+    if (left <= 0) return "リセット済";
+    return "あと " + esc(fmtDuration(left / 3600000));
+  }
+
+  /**
+   * プラン階層の比較表。
+   * API従量換算$ は「単価で払ったらいくらか」であって、Pro/Max の選択には答えない。
+   * プランは枠の倍率で売られているので、使用率を倍率でスケールして判定する。
+   */
+  function confBadge(conf, days) {
+    const label =
+      conf === "good" ? "信頼度 高" : conf === "fair" ? "信頼度 中" : conf === "weak" ? "信頼度 低" : "材料不足";
+    const cls = conf === "good" ? "ok" : conf === "fair" ? "" : "warn";
+    return `<span class="conf ${cls}">${esc(label)}・実データ ${days}日</span>`;
+  }
+
+  function adviceLine(recommend, verdicts) {
+    const cur = verdicts.find((v) => v.current);
+    if (!recommend || !cur) return "";
+    if (recommend.key === cur.key) return `今の <b>${esc(cur.label)}</b> のままでOK`;
+    if (recommend.monthlyUsd < cur.monthlyUsd) {
+      return `<b class="ok">${esc(recommend.label)} に下げられる</b>（月 $${cur.monthlyUsd - recommend.monthlyUsd} 浮く）`;
+    }
+    return `<b class="danger">${esc(recommend.label)} に上げたほうがいい</b>`;
+  }
+
+  /**
+   * プラン階層の比較表。
+   * API従量換算$ は「単価で払ったらいくらか」であって、Pro/Max の選択には答えない。
+   * プランは枠の倍率で売られているので、使用率を倍率でスケールして判定する。
+   * 実測ピーク（見た範囲）と1ヶ月予測ピーク（まだ見ていない重い日ぶんを外挿）を併記する。
+   */
+  function tierTable(t) {
+    if (!t || !t.actual || !t.actual.length) return "";
+    if (!t.current) {
+      return (
+        `<div class="qnote warn-note">契約プラン階層が判定できないので、他プランへの換算ができません。` +
+        `設定 <code>claudeMonitor.planTier</code> / <code>codexPlanTier</code> で指定してね。</div>`
+      );
+    }
+    if (!t.actual.some((v) => v.maxUtil !== null)) {
+      return `<div class="qnote">この期間の実測データがまだ無いので、プラン判定は出せないよ。</div>`;
+    }
+
+    const projByKey = {};
+    for (const v of t.projected) projByKey[v.key] = v;
+
+    // 超簡易: 表は出さず、実測と予測の推奨だけ
+    if (quotaUltra) {
+      return (
+        `<div class="tier-block ultra">` +
+        `<div class="tier-advice"><span class="tier-basis">実測</span> ${adviceLine(t.actualRecommend, t.actual)}</div>` +
+        `<div class="tier-advice"><span class="tier-basis">1ヶ月予測</span> ${adviceLine(t.projectedRecommend, t.projected)} ${confBadge(t.confidence, t.observedDays)}</div>` +
+        `</div>`
+      );
+    }
+
+    const rows = t.actual
+      .map((v) => {
+        const pj = projByKey[v.key] || {};
+        // 判定は「1ヶ月予測」で決める。実測だけだと、まだ見ていない重い日を取りこぼす。
+        const cls = pj.sufficient === false ? "insufficient" : v.current ? "is-current" : "";
+        const mark = v.current ? "●" : v.key === (t.projectedRecommend && t.projectedRecommend.key) ? "★" : "";
+        const blocked =
+          v.blockedRatio == null ? "—" : v.blockedRatio === 0 ? "0%" : (v.blockedRatio * 100).toFixed(0) + "%";
+        const verdict =
+          pj.sufficient == null ? "" : pj.sufficient ? (v.current ? "今のまま" : "足りる") : "足りない";
+        return (
+          `<tr class="${cls}">` +
+          `<td class="tier-name">${esc(mark)} ${esc(v.label)}</td>` +
+          `<td>${fmtPct(v.maxUtil)}</td>` +
+          `<td class="tier-proj">${fmtPct(pj.maxUtil)}</td>` +
+          `<td>${esc(blocked)}</td>` +
+          `<td>$${v.monthlyUsd}</td>` +
+          `<td class="tier-verdict">${esc(verdict)}</td>` +
+          `</tr>`
+        );
+      })
+      .join("");
+
+    // 実測と予測で結論が割れることがある。割れた時こそ判断材料なので両方出す。
+    const aAdvice = adviceLine(t.actualRecommend, t.actual);
+    const pAdvice = adviceLine(t.projectedRecommend, t.projected);
+    let advice =
+      `<div class="tier-advice"><span class="tier-basis">実測</span> ${aAdvice}</div>` +
+      `<div class="tier-advice"><span class="tier-basis">1ヶ月予測</span> ${pAdvice} ${confBadge(t.confidence, t.observedDays)}</div>`;
+    if (t.confidence === "none") {
+      advice += `<div class="qnote warn-note">実データが ${t.observedDays}日しかないから、予測はまだアテにならないよ。3日以上ためてね。</div>`;
+    }
+
+    // 予測した1ヶ月ぶんのトークン/金額（こちらは蓄積量なので日割りで伸ばすだけ）
+    let projMoney = "";
+    if (t.projMonthlyApiUsd != null && t.planMonthlyUsd > 0) {
+      const r = t.projMonthlyApiUsd / t.planMonthlyUsd;
+      projMoney =
+        `<div class="qnote">1ヶ月換算の見込み: ${fmtTokens(t.projMonthlyTokens || 0)} トークン / ` +
+        `API換算 ${fmtUsd(t.projMonthlyApiUsd)}（元取り <b>${r.toFixed(1)}倍</b>）</div>`;
+    }
+
+    let weekly = "";
+    const cur = t.actual.find((v) => v.current);
+    if (t.weeklyPeak != null && cur) {
+      const scaled = t.actual
+        .filter((v) => !v.current)
+        .map((v) => `${esc(v.label)} ${fmtPct((t.weeklyPeak * cur.multiplier) / v.multiplier)}`)
+        .join(" / ");
+      weekly = `<div class="qnote">週次窓のピーク: 今 ${fmtPct(t.weeklyPeak)}（換算 ${scaled}）。5時間窓で足りても週次で詰まることがあるよ。</div>`;
+    }
+
+    return (
+      `<div class="tier-block">` +
+      `<div class="tier-title">プラン比較（この期間の実績を各プランに換算）</div>` +
+      `<table class="tier-table">` +
+      `<thead><tr><th>プラン</th><th title="観測できた範囲での最大">実測</th><th title="1ヶ月まわしたらどこまで行くかの推定。まだ見ていない重い日ぶんを外挿している">予測</th><th title="上限に張り付いていた時間の割合">超過</th><th>月額</th><th></th></tr></thead>` +
+      `<tbody>${rows}</tbody></table>` +
+      advice +
+      projMoney +
+      weekly +
+      `</div>`
+    );
+  }
+
+  let lastQuota = null, lastCodex = null, lastTiers = null;
+
+  function renderQuota(q, codex, tiers) {
+    lastQuota = q; lastCodex = codex; lastTiers = tiers;
+    const ultraBtn = document.getElementById("quota-ultra");
+    if (ultraBtn) ultraBtn.classList.toggle("active", quotaUltra);
+    const body = document.getElementById("quota-body");
+    if (!body) return;
+    const sinceEl = document.getElementById("quota-since");
+    document.querySelectorAll(".qrange").forEach((b) => {
+      b.classList.toggle("active", !!q && b.dataset.range === q.range);
+    });
+    const codexOn = !!(codex && codex.enabled);
+    const codexBtn = document.getElementById("codex-toggle");
+    if (codexBtn) codexBtn.classList.toggle("active", codexOn);
+
+    if (!q) {
+      body.innerHTML = `<div class="empty-msg">履歴を保存できません（storage 未初期化）</div>`;
+      if (sinceEl) sinceEl.textContent = "";
+      return;
+    }
+    if (sinceEl) sinceEl.textContent = q.since ? "収集 " + q.since + "〜" : "収集前";
+
+    let html = "";
+    if (!q.since) {
+      html +=
+        `<div class="qnote warn-note">まだ履歴がありません。使用率(%)の履歴はどちらの提供元も配信していないので、` +
+        `<b>ここから貯め始めた分だけ</b>が後から見られます（過去には遡れません）。</div>`;
+    }
+
+    html += quotaCard("Claude", lastPlanName, lastPlanUsd, q.claude, q.points, "c", "");
+    if (tiers) {
+      html += tierTable(tiers.claude);
+    }
+
+    if (codexOn) {
+      let live = "";
+      if (codex.real) {
+        const p = codex.real.primaryPct;
+        const s = codex.real.secondaryPct;
+        live =
+          `現在 5h <b class="${utilClass(p)}">${fmtPct(p)}</b> / 週次 <b class="${utilClass(s)}">${fmtPct(s)}</b>` +
+          `<span class="qsrc">${esc(codex.real.source === "http" ? "HTTP" : "app-server")}</span>`;
+      } else {
+        live = `<span class="qsrc">使用率を取得できません（codex login 済みか確認）</span>`;
+      }
+      html += quotaCard(
+        "Codex",
+        codex.plan ? codex.plan.name : "",
+        codex.planMonthlyUsd || 0,
+        q.codex,
+        q.points,
+        "x",
+        live
+      );
+      if (tiers) {
+        html += tierTable(tiers.codex);
+      }
+    } else {
+      html += `<div class="qnote">Codex(ChatGPT) は未有効。上の「Codex」ボタンで有効化すると並べて比較できます。</div>`;
+    }
+
+    if (!quotaUltra) html +=
+      `<div class="qnote">※ 枠消化率はサーバー実測の%、元取り倍率はローカルログのAPI単価換算。` +
+      `Codex のローカルトークン数はプランのメーターと一致しない（モデル重み付け・キャッシュ・クラウド実行）ので倍率は参考値です。</div>`;
+
+    body.innerHTML = html;
+    applyBarHeights(body);
+  }
+
   function render(workflows) {
     const running = workflows.filter((w) => w.status === "running");
     const done = workflows.filter((w) => w.status !== "running");
@@ -1256,7 +1955,7 @@
   window.addEventListener("message", (event) => {
     const msg = event.data;
     if (msg.type === "data") {
-      const { workflows, usage, mcp, mcpProbe, mcpProbing, mcpProbeAtMs, mcpProbeIntervalMin, mcpChange, cost, monthly, planMonthlyUsd, planTaxIncluded, usdJpy, oauthUsageOn, notifyFlags, contextMax, recentProjects, todos, todoFlatIds, todoDefaultView, currentProject, plan, bgTasks, limits, resets, error, ccVersion, extVersion, generatedAt } = msg.payload;
+      const { workflows, usage, mcp, mcpProbe, mcpProbing, mcpProbeAtMs, mcpProbeIntervalMin, mcpChange, cost, monthly, planMonthlyUsd, planTaxIncluded, usdJpy, oauthUsageOn, notifyFlags, contextMax, recentProjects, todos, todoFlatIds, todoDefaultView, currentProject, plan, bgTasks, limits, resets, error, ccVersion, extVersion, generatedAt, codex, quota, tiers, agents, skillCandidates, routing } = msg.payload;
       lastContextMax = contextMax || 1000000;
       lastTodoFlatIds = todoFlatIds || [];
       if (todoView === null) todoView = todoDefaultView || "byProject"; // 初回は既定を採用
@@ -1264,11 +1963,27 @@
       renderBg(bgTasks || []);
       const planEl = document.getElementById("plan-badge");
       if (planEl) planEl.textContent = plan && plan.name ? plan.name : "";
+      lastPlanName = plan && plan.name ? plan.name : "";
       lastPlanUsd = planMonthlyUsd || 0;
       lastPlanTaxIncl = !!planTaxIncluded;
       lastMonthlyCost = cost ? cost.monthly : null;
       lastUsdJpy = usdJpy || null;
       renderUsage(usage, limits, cost, resets, monthly);
+      renderAgents(agents || []);
+      renderSkills(skillCandidates || []);
+      renderRouting(routing || null);
+      renderCodexUsage(codex || null);
+      renderQuota(quota || null, codex || null, tiers || null);
+      // 一番上のボタンは Codex 表示の入口。ONなら「追加する」ではなく状態表示にする。
+      const addBtn = document.getElementById("codex-add");
+      if (addBtn) {
+        const on = !!(codex && codex.enabled);
+        addBtn.classList.toggle("active", on);
+        addBtn.textContent = on ? "Codex 表示中" : "＋ Codex を追加";
+        addBtn.title = on
+          ? "クリックで Codex の表示をオフにする"
+          : "Codex(ChatGPT) の使用量・プラン比較を表示する（初回は同意ダイアログ）";
+      }
       // OAuth実測が未有効の時だけ「実測を有効化」導線を出す＋実測ボタンの状態
       const oauthCta = document.getElementById("oauth-cta");
       if (oauthCta) oauthCta.classList.toggle("hidden", !!oauthUsageOn);

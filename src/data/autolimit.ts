@@ -1,6 +1,8 @@
 import * as fs from "fs";
 import * as path from "path";
 
+import { listSessionFiles } from "./usage";
+
 /**
  * 上限ラインの「自動推定」。サーバーの本物の上限はローカルに無いため、
  * ccusage 等と同様に「過去ログ上、これまで最も使った量（実効トークンの
@@ -29,7 +31,11 @@ function emptyMonthly(): MonthlyBucket {
   return { input: 0, output: 0, cacheWrite: 0, cacheRead: 0, total: 0, effective: 0, byModel: {} };
 }
 
-export function computeAutoLimits(claudeDir: string, days = 30): AutoLimits {
+export function computeAutoLimits(
+  claudeDir: string,
+  days = 30,
+  includeSubagents = true
+): AutoLimits {
   const root = path.join(claudeDir, "projects");
   const now = Date.now();
   const since = now - days * 24 * 3600 * 1000;
@@ -37,64 +43,43 @@ export function computeAutoLimits(claudeDir: string, days = 30): AutoLimits {
   // (timestamp, effectiveTokens) を収集（直近 days 日に更新されたファイルのみ）
   const entries: Array<[number, number]> = [];
   const monthly = emptyMonthly();
-  let dirs: fs.Dirent[] = [];
-  try {
-    dirs = fs.readdirSync(root, { withFileTypes: true });
-  } catch {
-    return { auto5h: 0, autoWeekly: 0, monthly };
-  }
-  for (const d of dirs) {
-    if (!d.isDirectory()) continue;
-    const pdir = path.join(root, d.name);
-    let files: fs.Dirent[] = [];
+  // 走査範囲は collectUsage と揃える。ここがズレると「上限の自動推定」だけ
+  // サブエージェント分を見落として、ゲージが常に100%を超えるようになる。
+  const files = listSessionFiles(root, since, includeSubagents);
+  for (const { file: full } of files) {
+    let text: string;
     try {
-      files = fs.readdirSync(pdir, { withFileTypes: true });
+      text = fs.readFileSync(full, "utf8");
     } catch {
       continue;
     }
-    for (const f of files) {
-      if (!f.isFile() || !f.name.endsWith(".jsonl")) continue;
-      const full = path.join(pdir, f.name);
+    for (const raw of text.split("\n")) {
+      if (raw.indexOf('"usage"') === -1) continue;
+      let o: { timestamp?: string; message?: { usage?: Record<string, number> } };
       try {
-        if (fs.statSync(full).mtimeMs < since) continue;
+        o = JSON.parse(raw);
       } catch {
         continue;
       }
-      let text: string;
-      try {
-        text = fs.readFileSync(full, "utf8");
-      } catch {
-        continue;
-      }
-      for (const raw of text.split("\n")) {
-        if (raw.indexOf('"usage"') === -1) continue;
-        let o: { timestamp?: string; message?: { usage?: Record<string, number> } };
-        try {
-          o = JSON.parse(raw);
-        } catch {
-          continue;
-        }
-        const u = o.message?.usage;
-        if (!u || !o.timestamp) continue;
-        const t = Date.parse(o.timestamp);
-        if (Number.isNaN(t) || t < since) continue;
-        const inp = u.input_tokens || 0;
-        const out = u.output_tokens || 0;
-        const cw = u.cache_creation_input_tokens || 0;
-        const cr = u.cache_read_input_tokens || 0;
-        const eff = inp + out + cw;
-        entries.push([t, eff]);
-        // 月間使用量も同じスキャンで積算
-        monthly.input += inp;
-        monthly.output += out;
-        monthly.cacheWrite += cw;
-        monthly.cacheRead += cr;
-        monthly.total += inp + out + cw + cr;
-        monthly.effective += eff;
-        const model = o.message && (o.message as { model?: string }).model;
-        if (eff > 0 && model && model !== "<synthetic>") {
-          monthly.byModel[model] = (monthly.byModel[model] || 0) + inp + out + cw + cr;
-        }
+      const u = o.message?.usage;
+      if (!u || !o.timestamp) continue;
+      const t = Date.parse(o.timestamp);
+      if (Number.isNaN(t) || t < since) continue;
+      const inp = u.input_tokens || 0;
+      const out = u.output_tokens || 0;
+      const cw = u.cache_creation_input_tokens || 0;
+      const cr = u.cache_read_input_tokens || 0;
+      const eff = inp + out + cw;
+      if (eff > 0) entries.push([t, eff]);
+      monthly.input += inp;
+      monthly.output += out;
+      monthly.cacheWrite += cw;
+      monthly.cacheRead += cr;
+      monthly.total += inp + out + cw + cr;
+      monthly.effective += eff;
+      const model = o.message && (o.message as { model?: string }).model;
+      if (eff > 0 && model && model !== "<synthetic>") {
+        monthly.byModel[model] = (monthly.byModel[model] || 0) + inp + out + cw + cr;
       }
     }
   }

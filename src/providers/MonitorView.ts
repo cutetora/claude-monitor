@@ -1,8 +1,25 @@
 import * as vscode from "vscode";
 import { collectWorkflows, WorkflowInfo } from "../data/workflows";
-import { collectUsage, UsageSummary } from "../data/usage";
+import { collectUsage, collectDaily, UsageSummary } from "../data/usage";
+import { collectCodexPlan, CodexPlanInfo, resolveCodexDir } from "../data/codexplan";
+import { collectCodexUsage, collectCodexDaily, CodexUsageSummary } from "../data/codexusage";
+import { fetchCodexUsage, CodexRealUsage, CodexUsageSource } from "../data/codexreal";
+import { QuotaHistory, RangeKey, Rollup } from "../data/quotahistory";
+import { collectAgents, AgentInfo } from "../data/agents";
+import { detectSkillCandidates, loadSkillTexts, SkillCandidate } from "../data/skillsuggest";
+import { RoutingLog, RoutingSummary, Verdict } from "../data/routing";
+import {
+  detectTier,
+  evaluateTiers,
+  projectLinear,
+  projectMonthly,
+  recommendTier,
+  tierByKey,
+  PlanTier,
+  TierVerdict,
+} from "../data/plantier";
 import { collectMcp, McpSummary } from "../data/mcp";
-import { estimateCost } from "../data/cost";
+import { estimateCost, PricingTable } from "../data/cost";
 import { collectRecentProjects, RecentProject } from "../data/projects";
 import { collectPlan, PlanInfo } from "../data/plan";
 import { computeAutoLimits, AutoLimits } from "../data/autolimit";
@@ -53,7 +70,132 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
   private lastPct5hForReset: number | null = null;
   private notifiedDue = new Set<string>(); // 期限通知の重複防止（id:YYYY-MM-DD）
 
-  constructor(private readonly extensionUri: vscode.Uri) {}
+  // --- 枠消化の履歴（プラン料金に対する使い倒し度）---
+  private history?: QuotaHistory;
+  private codexReal?: CodexRealUsage;
+  private codexRealAtMs = 0;
+  private codexRealInFlight = false;
+  private codexUsage?: CodexUsageSummary;
+  private codexUsageAtMs = 0;
+  private backfillAtMs = 0;
+  private quotaRange: RangeKey = "week";
+  private agents: AgentInfo[] = [];
+  private agentsAtMs = 0;
+  private skillCands: SkillCandidate[] = [];
+  private skillAtMs = 0;
+  private notifiedSkills = new Set<string>(); // skill提案の重複通知防止
+  private routing?: RoutingLog;
+
+  constructor(
+    private readonly extensionUri: vscode.Uri,
+    private readonly storageUri?: vscode.Uri
+  ) {
+    if (storageUri) {
+      this.history = new QuotaHistory(storageUri.fsPath);
+      this.routing = new RoutingLog(storageUri.fsPath);
+    }
+  }
+
+  dispose() {
+    this.history?.dispose();
+  }
+
+  /**
+   * Codex の実測使用率（設定ONの時だけ・120sキャッシュ）。
+   * ローカルログの rate_limits は null が多くアテにならないので、必ずサーバーから取る。
+   */
+  private ensureCodexReal(): CodexRealUsage | undefined {
+    const cfg = vscode.workspace.getConfiguration("claudeMonitor");
+    if (!cfg.get<boolean>("codexEnabled", false)) return undefined;
+    const now = Date.now();
+    if (!this.codexRealInFlight && (!this.codexReal || now - this.codexRealAtMs > 120 * 1000)) {
+      this.codexRealInFlight = true;
+      fetchCodexUsage({
+        source: cfg.get<CodexUsageSource>("codexUsageSource", "auto"),
+        codexBin: cfg.get<string>("codexPath", "") || undefined,
+      })
+        .then((r) => {
+          if (r) {
+            this.codexReal = r;
+            this.codexRealAtMs = Date.now();
+            this.refresh();
+          }
+        })
+        .finally(() => {
+          this.codexRealInFlight = false;
+        });
+    }
+    return this.codexReal;
+  }
+
+  /** Codex のローカル集計。ログ走査なので60sキャッシュ。 */
+  private ensureCodexUsage(): CodexUsageSummary | undefined {
+    if (!vscode.workspace.getConfiguration("claudeMonitor").get<boolean>("codexEnabled", false)) {
+      return undefined;
+    }
+    const now = Date.now();
+    if (!this.codexUsage || now - this.codexUsageAtMs > 60 * 1000) {
+      try {
+        this.codexUsage = collectCodexUsage(resolveCodexDir());
+        this.codexUsageAtMs = now;
+      } catch {
+        /* ログが無い/読めないのは正常 */
+      }
+    }
+    return this.codexUsage;
+  }
+
+  /**
+   * 日別トークンをログから後追いで埋める。
+   *
+   * %の履歴は「今日から貯める」しかないが、トークン量だけはログが残っている
+   * 範囲を遡って復元できる。復元分は est=true が付き、UI 上で推定と分かるようにする。
+   *
+   * 60日ぶんのログは数百MBになるので、6時間に1回だけ。今日ぶんは refresh 毎に
+   * collectUsage の結果で上書きするので、直近が古いまま見えることはない。
+   */
+  private maybeBackfill(claudeDir: string) {
+    const h = this.history;
+    if (!h) return;
+    const now = Date.now();
+    if (now - this.backfillAtMs < 6 * 3600 * 1000) return;
+    this.backfillAtMs = now;
+
+    const cfg = resolveCostConfig();
+    const days = vscode.workspace
+      .getConfiguration("claudeMonitor")
+      .get<number>("quotaBackfillDays", 60);
+    const from = now - Math.max(1, days) * 24 * 3600 * 1000;
+    const todayKey = new Date(now).toISOString().slice(0, 10);
+
+    try {
+      const daily = collectDaily(
+        claudeDir,
+        from,
+        vscode.workspace.getConfiguration("claudeMonitor").get<boolean>("includeSubagentUsage", true)
+      );
+      for (const [day, v] of Object.entries(daily)) {
+        h.setDayTokens("claude", day, v.effective, estimateCost(v, cfg.pricing) ?? 0, day !== todayKey);
+      }
+    } catch {
+      /* ignore */
+    }
+
+    if (vscode.workspace.getConfiguration("claudeMonitor").get<boolean>("codexEnabled", false)) {
+      try {
+        const cxPricing =
+          vscode.workspace.getConfiguration("claudeMonitor").get<PricingTable>("codexPricing", {}) ||
+          {};
+        const daily = collectCodexDaily(from, resolveCodexDir());
+        for (const [day, v] of Object.entries(daily)) {
+          h.setDayTokens("codex", day, v.effective, estimateCost(v, cxPricing) ?? 0, day !== todayKey);
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    h.pruneSamples(now);
+  }
 
   /**
    * OAuth 実測使用率を取得（設定でON時のみ・60sキャッシュ・非同期で取れたら再描画）。
@@ -111,7 +253,12 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     const now = Date.now();
     if (!this.autoCache || now - this.autoCalcMs > 10 * 60 * 1000) {
       try {
-        this.autoCache = computeAutoLimits(dir);
+        // 上限の自動推定も表示と同じ走査範囲でないとゲージが破綻する
+        this.autoCache = computeAutoLimits(
+          dir,
+          30,
+          vscode.workspace.getConfiguration("claudeMonitor").get<boolean>("includeSubagentUsage", true)
+        );
       } catch {
         this.autoCache = {
           auto5h: 0,
@@ -158,6 +305,20 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
       )
         this.handleReorderFlat(msg.orderedIds as string[], msg.draggedId as string);
       else if (msg?.type === "toggleNotify" && typeof msg.key === "string") this.handleToggleNotify(msg.key);
+      else if (msg?.type === "setQuotaRange" && typeof msg.range === "string") {
+        this.quotaRange = msg.range as RangeKey;
+        this.refresh();
+      } else if (msg?.type === "toggleCodex") this.handleToggleCodex();
+      else if (
+        msg?.type === "routeVerdict" &&
+        typeof msg.id === "string" &&
+        typeof msg.verdict === "string"
+      ) {
+        this.routing?.evaluate(msg.id as string, msg.verdict as Verdict);
+        this.refresh();
+      } else if (msg?.type === "openInCodex" && typeof msg.id === "string") {
+        this.handleOpenInCodex(msg.id as string);
+      }
       else if (msg?.type === "openProject" && typeof msg.path === "string") {
         const uri = vscode.Uri.file(msg.path);
         vscode.commands.executeCommand("vscode.openFolder", uri, {
@@ -189,9 +350,14 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     let plan: PlanInfo | null = null;
     let bgTasks: BgTask[] = [];
     let error: string | undefined;
+    // サブエージェントの消費もプラン枠を食うので既定で合算する。
+    // OFF にすると 0.6.x 以前と同じ（親セッションのみ）集計に戻る。
+    const includeSubagents = vscode.workspace
+      .getConfiguration("claudeMonitor")
+      .get<boolean>("includeSubagentUsage", true);
     try {
       workflows = collectWorkflows(dir);
-      usage = collectUsage(dir);
+      usage = collectUsage(dir, includeSubagents);
       mcp = collectMcp(dir);
       recentProjects = collectRecentProjects(dir);
       todos = loadTodos(dir);
@@ -276,6 +442,129 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
       return autoContextWindow(usage?.context?.model, usage?.context?.tokens ?? 0);
     })();
 
+    // ---- プラン月額（税込に揃える。手動指定は最終額として尊重）----
+    const planCfg = vscode.workspace.getConfiguration("claudeMonitor");
+    const taxRate = planCfg.get<number>("taxRate", 0.1) || 0;
+    const planOvr = planCfg.get<number>("planMonthlyUsd", 0) || 0;
+    const planMonthlyUsd =
+      planOvr > 0 ? planOvr : Math.round((plan?.monthlyUsd ?? 0) * (1 + taxRate));
+
+    // ---- Codex(ChatGPT) ----
+    const codexOn = planCfg.get<boolean>("codexEnabled", false);
+    const codexPlan: CodexPlanInfo | null = codexOn ? collectCodexPlan() : null;
+    const codexUsage = this.ensureCodexUsage();
+    const codexReal = this.ensureCodexReal();
+    const codexPricing = planCfg.get<PricingTable>("codexPricing", {}) || {};
+    const codexOvr = planCfg.get<number>("codexPlanMonthlyUsd", 0) || 0;
+    const codexMonthlyUsd =
+      codexOvr > 0 ? codexOvr : Math.round((codexPlan?.monthlyUsd ?? 0) * (1 + taxRate));
+    const codexCost = codexUsage
+      ? {
+          window5h: estimateCost(codexUsage.window5h, codexPricing),
+          weekly: estimateCost(codexUsage.weekly, codexPricing),
+        }
+      : undefined;
+
+    // ---- 枠消化の履歴 ----
+    // %履歴はここから貯める以外に取得手段が無い（両社とも履歴APIを出していない）。
+    let quota: Rollup | null = null;
+    if (this.history) {
+      this.maybeBackfill(dir);
+      const sampleMin = planCfg.get<number>("quotaSampleMinutes", 5) || 5;
+      this.history.record(
+        {
+          c5: realPct5h,
+          c7: realPctWeekly,
+          x5: codexReal?.primary?.utilization ?? null,
+          x7: codexReal?.secondary?.utilization ?? null,
+        },
+        sampleMin * 60 * 1000
+      );
+      // 今日ぶんはバックフィルを待たずに即反映する
+      const todayKey = (() => {
+        const d = new Date();
+        const p = (n: number) => String(n).padStart(2, "0");
+        return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+      })();
+      if (usage) {
+        this.history.setDayTokens(
+          "claude",
+          todayKey,
+          usage.today.effective,
+          estimateCost(usage.today, costCfg.pricing) ?? 0,
+          false
+        );
+      }
+      if (codexUsage) {
+        this.history.setDayTokens(
+          "codex",
+          todayKey,
+          codexUsage.today.effective,
+          estimateCost(codexUsage.today, codexPricing) ?? 0,
+          false
+        );
+      }
+      quota = this.history.rollup(this.quotaRange, {
+        claude: planMonthlyUsd,
+        codex: codexMonthlyUsd,
+      });
+    }
+
+    // ---- プラン階層の比較（Pro で足りたか / Max は過剰か）----
+    // API従量換算$ では答えられない問い。プランは単価ではなく「枠の倍率」で
+    // 売られているので、使用率(=今の上限に対する%)を倍率でスケールして判定する。
+    const claudeTier: PlanTier | null =
+      tierByKey("claude", planCfg.get<string>("planTier", "auto")) ??
+      detectTier("claude", plan?.raw ?? "");
+    const codexTier: PlanTier | null =
+      tierByKey("codex", planCfg.get<string>("codexPlanTier", "auto")) ??
+      detectTier("codex", codexPlan?.raw ?? "");
+
+    /** 1プロバイダ分を「実測」と「1ヶ月予測」の2本立てで評価する。 */
+    const evalBoth = (
+      provider: "claude" | "codex",
+      tier: PlanTier | null,
+      sum: Rollup["claude"],
+      monthlyUsd: number
+    ) => {
+      const stats = { avgUtil: sum.avgUtil, maxUtil: sum.maxUtil, hist: sum.hist };
+      const actual = evaluateTiers(provider, tier, stats, monthlyUsd, taxRate);
+      const proj = projectMonthly(stats, sum.observedDays);
+      const projected = evaluateTiers(provider, tier, proj, monthlyUsd, taxRate);
+      return {
+        actual,
+        projected,
+        actualRecommend: recommendTier(actual),
+        projectedRecommend: recommendTier(projected),
+        current: tier?.key ?? null,
+        weeklyPeak: sum.weeklyPeak,
+        observedDays: sum.observedDays,
+        confidence: proj.confidence,
+        // トークン/金額は蓄積量なので日割りで伸ばす（使用率と違い外挿は不要）
+        projMonthlyTokens: projectLinear(sum.tokens, sum.observedDays),
+        projMonthlyApiUsd: projectLinear(sum.apiUsd, sum.observedDays),
+        planMonthlyUsd: monthlyUsd,
+      };
+    };
+
+    let tiers: {
+      claude: ReturnType<typeof evalBoth>;
+      codex: ReturnType<typeof evalBoth>;
+    } | null = null;
+    if (quota) {
+      tiers = {
+        claude: evalBoth("claude", claudeTier, quota.claude, planMonthlyUsd),
+        codex: evalBoth("codex", codexTier, quota.codex, codexMonthlyUsd),
+      };
+    }
+
+    // ---- サブエージェントと skill 候補 ----
+    const agents = this.ensureAgents(dir);
+    const skillCandidates = this.ensureSkillCandidates(
+      dir,
+      (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath)
+    );
+
     // 通知（設定ONのカテゴリだけ発火。重複防止はプロバイダ状態で管理）
     this.checkNotifications({
       usage,
@@ -303,15 +592,32 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
           vscode.workspace.getConfiguration("claudeMonitor").get<number>("mcpProbeIntervalMin", 0) || 0,
         cost,
         monthly: auto.monthly,
-        ...(() => {
-          const c = vscode.workspace.getConfiguration("claudeMonitor");
-          const ovr = c.get<number>("planMonthlyUsd", 0) || 0;
-          const taxRate = c.get<number>("taxRate", 0.1) || 0;
-          const base = plan?.monthlyUsd ?? 0;
-          // 手動指定は税込の最終額として尊重。自動は公式定価(税抜)に税を上乗せ。
-          const planUsd = ovr > 0 ? ovr : Math.round(base * (1 + taxRate));
-          return { planMonthlyUsd: planUsd, planTaxIncluded: ovr <= 0 && taxRate > 0 };
-        })(),
+        planMonthlyUsd,
+        planTaxIncluded: planOvr <= 0 && taxRate > 0,
+        // Codex(ChatGPT) 側。codexEnabled が OFF なら全部 null/undefined になる。
+        codex: {
+          enabled: codexOn,
+          plan: codexPlan,
+          planMonthlyUsd: codexMonthlyUsd,
+          usage: codexUsage,
+          cost: codexCost,
+          real: codexReal
+            ? {
+                primaryPct: codexReal.primary?.utilization ?? null,
+                secondaryPct: codexReal.secondary?.utilization ?? null,
+                primaryResetsAt: codexReal.primary?.resetsAtMs ?? null,
+                secondaryResetsAt: codexReal.secondary?.resetsAtMs ?? null,
+                source: codexReal.source,
+                fetchedAt: codexReal.fetchedAt,
+              }
+            : null,
+        },
+        quota,
+        quotaRange: this.quotaRange,
+        tiers,
+        agents,
+        skillCandidates,
+        routing: this.routing ? this.routing.summarize() : null,
         usdJpy: this.ensureFx() ?? null,
         oauthUsageOn:
           vscode.workspace.getConfiguration("claudeMonitor").get<boolean>("useOAuthUsage", false),
@@ -322,6 +628,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
             notifyTasks: c.get<boolean>("notifyTasks", false),
             notifyReset: c.get<boolean>("notifyReset", false),
             notifyDue: c.get<boolean>("notifyDue", false),
+            notifySkill: c.get<boolean>("notifySkill", false),
             notifyTts: c.get<boolean>("notifyTts", false),
           };
         })(),
@@ -681,6 +988,133 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     }
   }
 
+  /** サブエージェント一覧。親セッションを読むので30秒キャッシュ。 */
+  private ensureAgents(dir: string): AgentInfo[] {
+    const now = Date.now();
+    if (now - this.agentsAtMs > 30 * 1000) {
+      try {
+        const cfg = vscode.workspace.getConfiguration("claudeMonitor");
+        this.agents = collectAgents(dir, {
+          windowHours: cfg.get<number>("agentWindowHours", 24) || 24,
+          limit: cfg.get<number>("agentLimit", 30) || 30,
+        });
+      } catch {
+        /* 読めなければ前回の結果を使い続ける */
+      }
+      this.agentsAtMs = now;
+    }
+    return this.agents;
+  }
+
+  /**
+   * skill 化候補の検出。全ログ走査なので6時間に1回。
+   * 新しい候補が出たら通知（設定ONの時だけ）。
+   */
+  private ensureSkillCandidates(dir: string, projectDirs: string[]): SkillCandidate[] {
+    const cfg = vscode.workspace.getConfiguration("claudeMonitor");
+    if (!cfg.get<boolean>("skillSuggest", true)) return [];
+    const now = Date.now();
+    if (now - this.skillAtMs > 6 * 3600 * 1000) {
+      this.skillAtMs = now;
+      try {
+        this.skillCands = detectSkillCandidates(dir, {
+          days: cfg.get<number>("skillSuggestDays", 14) || 14,
+          minSessions: cfg.get<number>("skillSuggestMinSessions", 3) || 3,
+          skillText: loadSkillTexts(projectDirs),
+        });
+      } catch {
+        /* ignore */
+      }
+      this.notifySkillCandidates(this.skillCands);
+    }
+    return this.skillCands;
+  }
+
+  /** 未カバーの新しい候補だけ、1回ずつ知らせる。 */
+  private notifySkillCandidates(cands: SkillCandidate[]) {
+    const cfg = vscode.workspace.getConfiguration("claudeMonitor");
+    if (!cfg.get<boolean>("notifySkill", false)) return;
+    for (const c of cands) {
+      if (c.covered || this.notifiedSkills.has(c.key)) continue;
+      this.notifiedSkills.add(c.key);
+      const text = `skill 化できそうな手順があるよ: ${c.steps.join(" → ")}（${c.sessions}セッションで繰り返し）`;
+      this.emitNotification(text);
+      this.sendTts(`繰り返してる手順を見つけたよー。${c.steps.join("、")} をスキルにしない？`);
+    }
+  }
+
+  /**
+   * 振り分けた作業を Codex 側へ渡す。
+   *
+   * Codex 拡張(openai.chatgpt)が公開しているコマンドを呼ぶ。ただし任意のテキストを
+   * スレッドへ直接流し込むコマンドは公開されていない（addToThread はエディタの選択範囲を
+   * 対象にする）ため、タスク文はクリップボードへ入れてから パネルを開く。
+   * 拡張が未導入・無効なら、その旨を伝えて何もしない。
+   */
+  private async handleOpenInCodex(id: string) {
+    const entry = this.routing?.read().find((e) => e.id === id);
+    if (!entry) return;
+
+    await vscode.env.clipboard.writeText(entry.task);
+
+    const all = await vscode.commands.getCommands(true);
+    // 新規パネルが無い版もあり得るので、開けるものを順に試す
+    const candidates = ["chatgpt.newCodexPanel", "chatgpt.openSidebar", "chatgpt.openCommandMenu"];
+    const cmd = candidates.find((c) => all.includes(c));
+    if (!cmd) {
+      vscode.window.showWarningMessage(
+        "Codex 拡張 (openai.chatgpt) が見つかりません。タスク文はクリップボードに入れました。"
+      );
+      return;
+    }
+    try {
+      await vscode.commands.executeCommand(cmd);
+      vscode.window.showInformationMessage(
+        `Codex を開きました。タスク文はクリップボードにあります（貼り付けて実行してね）: ${entry.task.slice(0, 40)}`
+      );
+    } catch (e) {
+      vscode.window.showWarningMessage(
+        "Codex を開けませんでした — " + (e instanceof Error ? e.message : String(e))
+      );
+    }
+  }
+
+  /** 「Codex」ボタン: ONなら即OFF、OFFなら同意ダイアログ経由でON。 */
+  private async handleToggleCodex() {
+    const cfg = vscode.workspace.getConfiguration("claudeMonitor");
+    if (cfg.get<boolean>("codexEnabled", false)) {
+      await cfg.update("codexEnabled", false, vscode.ConfigurationTarget.Global);
+      this.codexReal = undefined;
+      this.codexRealAtMs = 0;
+      this.codexUsage = undefined;
+      this.codexUsageAtMs = 0;
+      this.refresh();
+      return;
+    }
+    const pick = await vscode.window.showInformationMessage(
+      "Codex(ChatGPT) の使用量監視を有効化しますか？",
+      {
+        modal: true,
+        detail:
+          "有効にすると、~/.codex/auth.json のあなたのアクセストークンを OpenAI (chatgpt.com/backend-api/wham/usage) へ送信し、5時間窓と週次窓の使用率(%)を取得します。取得できない時は codex app-server（ローカルのJSON-RPC）へ切り替えます。\n\n" +
+          "・送信先は OpenAI 公式ドメインのみ。会話内容・ログは送りません。\n" +
+          "・このエンドポイントは非公開のため、予告なく変更・廃止される場合があります。\n" +
+          "・ローカルの rollout ログに入る rate_limits は null が多く使えないため、%は必ずサーバーから取ります。\n" +
+          "・いつでも設定 claudeMonitor.codexEnabled で無効化できます。",
+      },
+      "有効化する"
+    );
+    if (pick === "有効化する") {
+      await cfg.update("codexEnabled", true, vscode.ConfigurationTarget.Global);
+      this.codexReal = undefined;
+      this.codexRealAtMs = 0;
+      this.codexUsage = undefined;
+      this.codexUsageAtMs = 0;
+      this.backfillAtMs = 0; // Codex 側のバックフィルを即走らせる
+      this.refresh();
+    }
+  }
+
   /** MCP欄の入力から自動確認間隔(分)を設定に保存する（0以上の整数に正規化）。 */
   private async handleSetMcpInterval(value: unknown) {
     let n = typeof value === "number" ? value : parseInt(String(value ?? ""), 10);
@@ -780,7 +1214,11 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
     const dir = resolveClaudeDir();
     let usage: UsageSummary;
     try {
-      usage = collectUsage(dir);
+      // 較正は表示と同じ集計でないと上限がズレるので、設定をそのまま使う
+      usage = collectUsage(
+        dir,
+        vscode.workspace.getConfiguration("claudeMonitor").get<boolean>("includeSubagentUsage", true)
+      );
     } catch (e) {
       vscode.window.showErrorMessage(
         "Claude Monitor: 集計に失敗しました — " +
@@ -945,6 +1383,9 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
   <title>Claude Monitor</title>
 </head>
 <body>
+  <div id="topbar">
+    <button id="codex-add" class="top-btn" title="Codex(ChatGPT) の使用量・プラン比較を表示する（初回は同意ダイアログ）">＋ Codex を追加</button>
+  </div>
   <main id="sections">
   <section id="usage">
     <h2><span class="drag-handle" draggable="true" title="ドラッグで並べ替え">⠿</span> 使用量 <span id="plan-badge" class="plan-badge"></span></h2>
@@ -961,6 +1402,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
       <button class="ntoggle" data-key="notifyTasks" title="BG停滞 / ワークフロー完了・失敗">BG/WF</button>
       <button class="ntoggle" data-key="notifyReset" title="5hリセット / コンテキスト圧縮間近">リセット</button>
       <button class="ntoggle" data-key="notifyDue" title="TODOの期限が近い/超過">期限</button>
+      <button class="ntoggle" data-key="notifySkill" title="新しい skill 化候補を見つけた時">スキル</button>
       <button class="ntoggle" data-key="notifyTts" title="noaTTSで読み上げ">🔊TTS</button>
     </div>
     <div id="oauth-cta" class="oauth-cta hidden">
@@ -968,6 +1410,27 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
       <button id="oauth-enable" class="mini-btn">実測を有効化</button>
     </div>
     <div id="usage-body"></div>
+  </section>
+  <section id="codex-usage" class="sec-collapsible hidden">
+    <h2 class="sec-toggle" data-sec="codex-usage"><span class="drag-handle" draggable="true" title="ドラッグで並べ替え">⠿</span> <span class="sec-caret">▾</span> Codex 使用量 <span id="codex-plan-badge" class="plan-badge"></span></h2>
+    <div class="sec-body">
+      <div id="codex-usage-body"></div>
+    </div>
+  </section>
+  <section id="quota" class="sec-collapsible">
+    <h2 class="sec-toggle" data-sec="quota"><span class="drag-handle" draggable="true" title="ドラッグで並べ替え">⠿</span> <span class="sec-caret">▾</span> 使い倒し度 <span id="quota-since" class="count-badge" title="履歴の収集開始日"></span></h2>
+    <div class="sec-body">
+      <div class="quota-tools">
+        <button class="qrange mini-btn" data-range="day" title="直近24時間・1時間刻み">1日</button>
+        <button class="qrange mini-btn" data-range="week" title="直近7日・1日刻み">1週間</button>
+        <button class="qrange mini-btn" data-range="month" title="直近30日・1日刻み">1ヶ月</button>
+        <button class="qrange mini-btn" data-range="halfyear" title="直近6ヶ月・1ヶ月刻み">半年</button>
+        <button class="qrange mini-btn" data-range="year" title="直近12ヶ月・1ヶ月刻み">1年</button>
+        <button id="quota-ultra" class="mini-btn" title="グラフと比較表を畳んで、消化率・元取り・推奨プランだけにする">超簡易</button>
+        <button id="codex-toggle" class="mini-btn" title="Codex(ChatGPT)の使用量監視をON/OFF（初回は同意ダイアログ）">Codex</button>
+      </div>
+      <div id="quota-body"></div>
+    </div>
   </section>
   <section id="workflows" class="sec-collapsible">
     <h2 class="sec-toggle" data-sec="workflows"><span class="drag-handle" draggable="true" title="ドラッグで並べ替え">⠿</span> <span class="sec-caret">▾</span> ワークフロー</h2>
@@ -988,6 +1451,26 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
       </div>
 
       <div id="wf-detail" class="detail hidden"></div>
+    </div>
+  </section>
+  <section id="agents" class="sec-collapsible">
+    <h2 class="sec-toggle" data-sec="agents"><span class="drag-handle" draggable="true" title="ドラッグで並べ替え">⠿</span> <span class="sec-caret">▾</span> エージェント <span id="agent-count" class="count-badge">0</span></h2>
+    <div class="sec-body">
+      <div id="agent-list"></div>
+      <div id="agent-detail" class="detail hidden"></div>
+    </div>
+  </section>
+  <section id="routing" class="sec-collapsible">
+    <h2 class="sec-toggle" data-sec="routing"><span class="drag-handle" draggable="true" title="ドラッグで並べ替え">⠿</span> <span class="sec-caret">▾</span> 振り分け <span id="route-hit" class="count-badge">—</span></h2>
+    <div class="sec-body">
+      <div id="route-pending"></div>
+      <div id="route-table"></div>
+    </div>
+  </section>
+  <section id="skills" class="sec-collapsible">
+    <h2 class="sec-toggle" data-sec="skills"><span class="drag-handle" draggable="true" title="ドラッグで並べ替え">⠿</span> <span class="sec-caret">▾</span> スキル候補 <span id="skill-count" class="count-badge">0</span></h2>
+    <div class="sec-body">
+      <div id="skill-list"></div>
     </div>
   </section>
   <section id="bgtasks" class="sec-collapsible">
