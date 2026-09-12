@@ -212,6 +212,43 @@ test("queue は --thread と --message（--json は付けない）", () => {
   assert.deepEqual(args, ["queue", "--thread", "abc", "--message", "割り込み"]);
 });
 
+test("参照画像は -i で PROMPT より前に入る（キャラの一貫性用）", () => {
+  const args = buildArgs(
+    { action: "new", sessionId: null, worktree: false, reason: "" },
+    "同じキャラで4面図",
+    CWD,
+    undefined,
+    ["a.png", "b.png"]
+  );
+  assert.deepEqual(args, [
+    "exec", "-C", CWD, "--json", "-i", "a.png", "-i", "b.png", "--", "同じキャラで4面図",
+  ]);
+  // プロンプトが最後であること（フラグが後ろに来ると引数として誤解釈される）
+  assert.equal(args[args.length - 1], "同じキャラで4面図");
+});
+
+test("resume でも参照画像を渡せる", () => {
+  const args = buildArgs(
+    { action: "resume", sessionId: "abc", worktree: false, reason: "" },
+    "続き",
+    CWD,
+    undefined,
+    ["ref.png"]
+  );
+  assert.deepEqual(args, ["exec", "resume", "abc", "--json", "-i", "ref.png", "--", "続き"]);
+});
+
+test("queue でも参照画像を渡せる（--message より前）", () => {
+  const args = buildArgs(
+    { action: "queue", sessionId: "abc", worktree: false, reason: "" },
+    "割り込み",
+    CWD,
+    undefined,
+    ["ref.png"]
+  );
+  assert.deepEqual(args, ["queue", "--thread", "abc", "-i", "ref.png", "--message", "割り込み"]);
+});
+
 test("スキーマを渡すと --output-schema が入る", () => {
   const args = buildArgs(
     { action: "new", sessionId: null, worktree: false, reason: "" },

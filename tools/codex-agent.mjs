@@ -13,6 +13,7 @@
 //   --parallel        並列前提。必ず新規 + git worktree で隔離する
 //   --no-wait         結果を待たない（実行中なら queue で割り込む）
 //   --schema <FILE>   最終応答の形を JSON Schema で指定（--output-schema）
+//   --ref <FILE>      参照画像（繰り返し指定可）。キャラの一貫性を保つのに使う
 //   --domain <KEY>    振り分け台帳に載せる分野（route.mjs の分野キー）
 //   --timeout <SEC>   実行のタイムアウト（既定 900秒）
 //   --dry-run         組み立てたコマンドを表示するだけ
@@ -38,18 +39,41 @@ const CONTEXT_SWITCH_RATIO = 0.8;
 const STALE_MINUTES = 120;
 const TOPIC_THRESHOLD = 0.15;
 
-function resolveCodexBin() {
+/**
+ * codex の起動方法を決める。
+ *
+ * ⚠️ .cmd を cmd.exe 経由で起動すると **改行以降のプロンプトが捨てられる**（実測）。
+ *    codex.cmd は中で `node <codex.js> %*` を呼ぶだけなので、codex.js を
+ *    node で直接叩けば cmd.exe を挟まずに済み、改行も空白もそのまま渡る。
+ * 戻り値: { cmd, prefix } … 実行は spawn(cmd, [...prefix, ...args])
+ */
+function resolveCodexLauncher() {
   const isWin = process.platform === "win32";
-  const name = isWin ? "codex.cmd" : "codex";
+  const cmdName = isWin ? "codex.cmd" : "codex";
+
+  // ① codex.js を直接叩く（最優先）
+  const jsCandidates = [
+    process.env.CODEX_JS,
+    "I:/AI_Claud/npm-global/node_modules/@openai/codex/bin/codex.js",
+    process.env.npm_config_prefix &&
+      path.join(process.env.npm_config_prefix, "node_modules", "@openai", "codex", "bin", "codex.js"),
+    process.env.APPDATA &&
+      path.join(process.env.APPDATA, "npm", "node_modules", "@openai", "codex", "bin", "codex.js"),
+  ];
+  for (const c of jsCandidates) {
+    try { if (c && fs.existsSync(c)) return { cmd: process.execPath, prefix: [c], label: "codex.js" }; } catch {}
+  }
+
+  // ② 見つからなければ従来の .cmd（改行入りプロンプトは渡せないので警告する）
   for (const c of [
     process.env.CODEX_BIN,
-    process.env.npm_config_prefix && path.join(process.env.npm_config_prefix, name),
-    "I:/AI_Claud/npm-global/" + name,
-    process.env.APPDATA && path.join(process.env.APPDATA, "npm", name),
+    process.env.npm_config_prefix && path.join(process.env.npm_config_prefix, cmdName),
+    "I:/AI_Claud/npm-global/" + cmdName,
+    process.env.APPDATA && path.join(process.env.APPDATA, "npm", cmdName),
   ]) {
-    try { if (c && fs.existsSync(c)) return c; } catch {}
+    try { if (c && fs.existsSync(c)) return { cmd: c, prefix: [], label: cmdName, viaCmd: isWin }; } catch {}
   }
-  return name;
+  return { cmd: cmdName, prefix: [], label: cmdName, viaCmd: isWin };
 }
 
 /* ---------- セッション読み取り（codexsession.ts の簡易版） ---------- */
@@ -188,39 +212,41 @@ function decide({ task, cwd, sessions: list, needResult, parallel }) {
     reason: `既存(${best.name})を継続: 同ディレクトリ・待機中・文脈 ${Math.round(used * 100)}%・話題一致度 ${ov.toFixed(2)}` };
 }
 
-function buildArgs(d, task, cwd, schemaPath) {
+function buildArgs(d, task, cwd, schemaPath, images = []) {
   const common = ["--json"];
   if (schemaPath) common.push("--output-schema", schemaPath);
-  if (d.action === "queue") return ["queue", "--thread", d.sessionId, "--message", task];
+  // -i は可変長(`-i <FILE>...`)。フラグより後ろの PROMPT まで画像として食うので、
+  // 画像を渡す時は PROMPT の直前に `--` を入れて位置引数の開始を明示する。
+  // 実測: `-i ref.png "プロンプト"` → No prompt provided via stdin. で落ちる
+  for (const f of images) common.push("-i", f);
+  const sep = images.length ? ["--"] : [];
+  if (d.action === "queue") {
+    const a = ["queue", "--thread", d.sessionId];
+    for (const f of images) a.push("-i", f);
+    a.push("--message", task);
+    return a;
+  }
   // ⚠️ フラグは PROMPT より前。後ろに置くとプロンプトの一部が引数として解釈される
-  if (d.action === "resume") return ["exec", "resume", d.sessionId, ...common, task];
+  if (d.action === "resume") return ["exec", "resume", d.sessionId, ...common, ...sep, task];
   const args = ["exec", "-C", cwd, ...common];
   if (d.worktree) args.push("--worktree");
-  args.push(task);
+  args.push(...sep, task);
   return args;
 }
 
 /* ---------- 実行 ---------- */
 
-function run(bin, args, timeoutSec) {
+function run(launcher, args, timeoutSec) {
   return new Promise((resolve) => {
-    // Windows の .cmd の起動方法は実測で選んだ（2026-09-13）:
-    //   shell:true + 配列        → 空白入り引数が単語分割される（"a b c" → unexpected argument 'b'）
-    //   shell:false              → EINVAL で起動できない
-    //   自前クォート+1本の文字列 → Node が二重エスケープして \" になり、パスが壊れる
-    //   cmd.exe /c + 引数配列    → ◎ これだけが素直に通る（クォートは Node に任せる）
-    let cmd = bin;
-    let argv = args;
-    if (process.platform === "win32" && bin.toLowerCase().endsWith(".cmd")) {
+    // codex.js を直接叩く場合は cmd.exe を挟まない（改行が保たれる）。
+    // .cmd fallback の時だけ cmd.exe /c 経由になり、その場合は改行が落ちる。
+    let cmd = launcher.cmd;
+    let argv = [...launcher.prefix, ...args];
+    if (launcher.viaCmd && String(cmd).toLowerCase().endsWith(".cmd")) {
+      argv = ["/c", cmd, ...args];
       cmd = "cmd.exe";
-      argv = ["/c", bin, ...args];
     }
-    // stdin は ignore のまま。公式ヘルプ:
-    //   "If stdin is piped and a prompt is also provided, stdin is appended as a <stdin> block"
-    // → pipe で開くと空の <stdin> ブロックがプロンプトに足されてしまう。
-    // プロンプトは常に引数で渡すので stdin は繋がない。
-    // 実行時に stderr へ出る "Reading additional input from stdin..." は無害
-    // （exit 0・応答・使用量がいずれも正常に取れることを実測で確認済み）。
+    // stdin は ignore のまま（pipe にすると空の <stdin> ブロックが足される）
     const proc = spawn(cmd, argv, {
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
@@ -298,12 +324,15 @@ function logRouting(domain, task, reason) {
 const [, , cmd, ...rest] = process.argv;
 const flag = (n, d = null) => { const i = rest.indexOf(`--${n}`); return i >= 0 && rest[i + 1] ? rest[i + 1] : d; };
 const has = (n) => rest.includes(`--${n}`);
+// --ref は繰り返し指定できる（参照画像）
+const flags = (n) => rest.flatMap((a, i) => (a === `--${n}` && rest[i + 1] ? [rest[i + 1]] : []));
 const positional = rest.filter((a, i) => !a.startsWith("--") && !(i > 0 && rest[i - 1].startsWith("--") && !["parallel", "no-wait", "dry-run"].includes(rest[i - 1].slice(2))));
 
 const task = positional[0] || "";
 const cwd = flag("cwd", process.cwd());
 const needResult = !has("no-wait");
 const parallel = has("parallel");
+const refs = flags("ref");
 
 if (cmd === "sessions") {
   const list = sessions();
@@ -332,12 +361,16 @@ if (cmd === "sessions") {
       })()
     : decide({ task, cwd, sessions: list, needResult, parallel });
 
-  const bin = resolveCodexBin();
-  const args = buildArgs(d, task, cwd, flag("schema"));
+  const launcher = resolveCodexLauncher();
+  const args = buildArgs(d, task, cwd, flag("schema"), refs);
+  if (launcher.viaCmd) {
+    console.log("⚠️ codex.js が見つからず .cmd 経由で起動します。改行入りプロンプトは1行目しか届きません。");
+  }
 
   console.log(`判断: ${d.action}${d.sessionId ? ` (${d.sessionId})` : ""}${d.worktree ? " +worktree" : ""}`);
   console.log(`理由: ${d.reason}`);
-  console.log(`コマンド: ${path.basename(bin)} ${args.map((a) => (a.includes(" ") ? `"${a.slice(0, 50)}…"` : a)).join(" ")}`);
+  const brief1 = (a) => (/[\s]/.test(a) ? `"${a.replace(/\s+/g, " ").slice(0, 50)}…"` : a);
+  console.log(`コマンド: ${launcher.label} ${args.map(brief1).join(" ")}`);
 
   if (cmd === "plan" || has("dry-run")) process.exit(0);
 
@@ -345,14 +378,14 @@ if (cmd === "sessions") {
   if (logged) console.log(`台帳: ${logged}（パネルで ○×△ を付けてね）`);
 
   const startedAt = Date.now();
-  let r = await run(bin, args, Number(flag("timeout", "900")));
+  let r = await run(launcher, args, Number(flag("timeout", "900")));
 
   // 拡張がパネルで掴んでいるセッションは resume できない（ログからは判別不能）。
   // その理由で落ちた時だけ新規に切り替えて再実行する。
   if (r.code !== 0 && d.action === "resume" && /active writer|thread-store conflict/i.test(r.err + r.out)) {
     console.log("→ 拡張がセッションを開いているため resume 不可。新規に切り替えて再実行");
     const d2 = { action: "new", sessionId: null, worktree: d.worktree, reason: `${d.reason} → writer競合で新規に切替` };
-    r = await run(bin, buildArgs(d2, task, cwd, flag("schema")), Number(flag("timeout", "900")));
+    r = await run(launcher, buildArgs(d2, task, cwd, flag("schema"), refs), Number(flag("timeout", "900")));
   }
   console.log(`\n--- 終了 (exit ${r.code}) ---`);
 

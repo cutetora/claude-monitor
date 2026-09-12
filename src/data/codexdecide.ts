@@ -226,18 +226,34 @@ export function decide(input: DecideInput): Decision {
  * 実測: `exec resume <id> "<空白入りプロンプト>" --json` はプロンプトの一部を
  * 別の引数として解釈してしまい `unexpected argument 'package.json' found` で落ちる。
  */
-export function buildArgs(d: Decision, task: string, cwd: string, schemaPath?: string): string[] {
+export function buildArgs(
+  d: Decision,
+  task: string,
+  cwd: string,
+  schemaPath?: string,
+  /** 参照画像。キャラの一貫性を保つために前段の生成物を渡す（codex の -i） */
+  images: string[] = []
+): string[] {
   const common = ["--json"];
   if (schemaPath) common.push("--output-schema", schemaPath);
+  // -i は可変長(`-i <FILE>...`)。フラグより後ろの PROMPT まで画像として食うので、
+  // 画像を渡す時は PROMPT の直前に `--` を入れて位置引数の開始を明示する。
+  // 実測: `-i ref.png "プロンプト"` → `No prompt provided via stdin.` で落ちる
+  for (const f of images) common.push("-i", f);
+  const sep = images.length ? ["--"] : [];
 
   if (d.action === "queue") {
-    return ["queue", "--thread", d.sessionId!, "--message", task];
+    // queue も画像を添付できる
+    const args = ["queue", "--thread", d.sessionId!];
+    for (const f of images) args.push("-i", f);
+    args.push("--message", task);
+    return args;
   }
   if (d.action === "resume") {
-    return ["exec", "resume", d.sessionId!, ...common, task];
+    return ["exec", "resume", d.sessionId!, ...common, ...sep, task];
   }
   const args = ["exec", "-C", cwd, ...common];
   if (d.worktree) args.push("--worktree");
-  args.push(task);
+  args.push(...sep, task);
   return args;
 }
