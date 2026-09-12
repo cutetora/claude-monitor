@@ -170,17 +170,19 @@ def align_frames(frames: list[Image.Image]) -> list[Image.Image]:
     right = max(b[2] - cx for cx, b in zip(cxs, boxes))
     height = max(b[3] - b[1] for b in boxes)
 
-    margin = 8  # 縁に張り付かせない
+    # 上下左右すべてに余白を取る。下を 0 にすると足が枠の底で切れて見える。
+    margin = 8
     pad_w = int(left + right) + margin * 2
-    pad_h = height + margin
+    pad_h = height + margin * 2
     origin = int(left) + margin  # 枠内での胴体中心のx
+    floor = pad_h - margin       # 接地ライン（全コマ共通のy）
 
     out = []
     for f, b, cx in zip(frames, boxes, cxs):
         canvas = Image.new("RGBA", (pad_w, pad_h), (0, 0, 0, 0))
         body = f.crop(b)
-        # x: 胴体中心が常に origin に来る / y: 下端が枠の底＝接地ライン固定
-        canvas.paste(body, (origin - int(cx - b[0]), pad_h - body.height))
+        # x: 胴体中心が常に origin に来る / y: 下端が floor＝接地ライン固定
+        canvas.paste(body, (origin - int(cx - b[0]), floor - body.height))
         out.append(canvas)
     return out
 
