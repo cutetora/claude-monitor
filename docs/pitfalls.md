@@ -197,3 +197,9 @@ REPORT.md の数値は独立に測り直して**全項目一致**。盛らない
 
 **書き込み範囲に注意。** `~/.codex/config.toml` の trust_level は claude-monitor だけなので、
 `_AIGallery` には書けない。Codex には作業フォルダに出させて、こちらで配置する。
+
+**確認用GIFの背景は、白で塗っただけでは白にならない。**
+RGBA のまま `convert("P")` すると透明色がパレット0番に入り、GIF の `background=0` が
+それを指すので、ビューアによっては背景が透明として描画される（実測で踏んだ）。
+**RGB に落としてから減色する**（`convert("RGB")` → `convert("P", colors=255)`）。
+検証は `im.info.get("transparency")` が None であることと、全コマの四隅が (255,255,255) であること。
