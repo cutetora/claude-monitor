@@ -2,7 +2,7 @@
   "name": "claude-monitor",
   "displayName": "Claude Monitor",
   "description": "Claude Code の使用量 / コンテキスト / ワークフロー / バックグラウンド / MCP をサイドバーで監視（ローカル中心・外部送信は為替レート取得と任意のOAuth使用量API取得のみ）",
-  "version": "0.15.1",
+  "version": "0.16.0",
   "publisher": "cutetora",
   "private": false,
   "license": "MIT",

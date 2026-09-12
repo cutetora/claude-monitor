@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.16.0 — 2026-09-13
+
+### 追加: 振り分け分野に「ゲーム画像」を独立させた
+- `game-asset`（スプライト・アイコン・テクスチャ・透過切り抜き）を新設。**Codex・確度 high**。
+  Codex の組み込み skill `imagegen` が game assets / sprites / 透過切り抜きを明示的に対象にしており、
+  アルファ保持の手順も規定されているため（APIキー不要）。
+  ゲーム用途は「透過が要る・同じ見た目で複数枚そろえる・指定サイズで出す」が要件になるので、汎用の一枚絵と分けて判定する。
+- `image-gen`（汎用・一枚絵）は**確度を high → medium に下げた**。
+  Claude 側も image-generator MCP を導入済みで、Gemini の flash(Nano Banana 2) / pro(Nano Banana Pro) /
+  imagen-4.0系 が選べるようになり、優劣が絵柄と用途次第になったため。
+  「機能の有無」の枠からも外した（もう片側限定ではない）。
+- skill `route-task` の分野表と `image-gallery-output` の手段選びを更新。
+  **ゲーム画像は Codex を先に推奨として提示する**（手段自体は従来どおり聞く）。
+
 ## 0.15.1 — 2026-09-13
 
 ### 修正: codex-agent の応答が取れていなかった

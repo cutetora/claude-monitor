@@ -140,15 +140,27 @@ export const DEFAULT_RULES: RoutingRule[] = [
   // フック、.agents/skills）。よって機能面はほぼ横並びで、差は「組み込みで即使えるか」
   // に寄る。本当に片側限定と確認できたのは mcp-server だけ。
   {
-    key: "image-gen",
-    label: "画像生成",
+    key: "game-asset",
+    label: "ゲーム画像（スプライト・アイコン・テクスチャ）",
     recommend: "codex",
     confidence: "high",
     basis:
-      "Codex は組み込み skill `imagegen` があり追加設定なしで生成できる" +
-      "（既定 gpt-image-2 / 組み込み image_gen ツールは APIキー不要・$CODEX_HOME/generated_images に保存）。" +
-      "最新モデルは GPT-Image-2.5 Flare/Sunburst（2026-09-08 公開・ChatGPT と Codex で利用可）。" +
-      "Claude にネイティブの画像生成は無いが、画像生成MCPサーバー（mcp-image / imgx-mcp 等）を入れれば可能。差は有無ではなく導入の手間",
+      "Codex の組み込み skill `imagegen` が game assets / sprites / 透過切り抜きを明示的に対象にしており、" +
+      "透過は組み込み image_gen に直接要求してアルファを保持する手順が規定されている（APIキー不要）。" +
+      "ゲーム用途は「透過が要る・同じ見た目で複数枚そろえる・指定サイズで出す」が要件になるため、" +
+      "汎用の画像生成とは分けて扱う。※透過が要らない一枚絵は image-gen 側で判断する",
+  },
+  {
+    key: "image-gen",
+    label: "画像生成（汎用・一枚絵）",
+    recommend: "codex",
+    confidence: "medium",
+    basis:
+      "Codex は組み込み skill `imagegen`（既定 gpt-image-2・APIキー不要・$CODEX_HOME/generated_images に保存）。" +
+      "最新は GPT-Image-2.5 Flare/Sunburst（2026-09-08）。" +
+      "Claude 側も image-generator MCP が導入済みで、Gemini の flash(Nano Banana 2) / pro(Nano Banana Pro) / " +
+      "imagen-4.0（写真リアリズム系3種）が選べる。プレビュー→upgrade_image の二段が要る用途はこちらが速い。" +
+      "確度を medium にしたのは、どちらも使える状態で優劣が絵柄と用途次第になったため",
   },
   {
     key: "saas-connect",

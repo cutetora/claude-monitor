@@ -197,3 +197,16 @@ test("排他項目の記録が混ざっても集計を壊さない", () => {
   assert.equal(s.totalLogged, 1);
   assert.ok(!s.rules.some((r) => r.key === "mcp-server"));
 });
+
+test("ゲーム画像は汎用の画像生成と分ける", () => {
+  const g = routeFor("game-asset", RULES)!;
+  const i = routeFor("image-gen", RULES)!;
+  // ゲーム用途は透過・複数枚の統一・指定サイズが要件になるので別分野にした
+  assert.equal(g.recommend, "codex");
+  assert.equal(g.confidence, "high");
+  assert.match(g.basis, /透過/);
+  assert.notEqual(g.exclusive, true);
+  // 汎用は Claude 側も MCP が入ったので確度を下げてある
+  assert.equal(i.confidence, "medium");
+  assert.match(i.basis, /image-generator MCP|Gemini/);
+});
