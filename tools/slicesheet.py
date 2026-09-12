@@ -21,17 +21,101 @@ BG = (255, 0, 255)
 BG_TOLERANCE = 60
 ALPHA_CUTOFF = 128
 
+# 輪郭に残るマゼンタの縁を脱色する閾値（R,B が G をこれ以上上回ったら縁とみなす）
+FRINGE_THRESHOLD = 30
+
 
 def strip_background(img: Image.Image) -> Image.Image:
-    """マゼンタ背景を透過にする。"""
+    """マゼンタ背景を透過にする。
+
+    輪郭には背景とキャラが混ざった中間色が1〜2px残る。そのままだと
+    切り出したコマの縁にマゼンタの線が出るので、完全な背景を抜いたうえで、
+    残った縁のマゼンタ成分を脱色する。
+    """
     img = img.convert("RGBA")
     px = img.load()
     w, h = img.size
     for y in range(h):
         for x in range(w):
             r, g, b, a = px[x, y]
+            # 完全な背景
             if r > 255 - BG_TOLERANCE and b > 255 - BG_TOLERANCE and g < BG_TOLERANCE:
                 px[x, y] = (0, 0, 0, 0)
+                continue
+            # 縁の中間色: R と B が G を大きく上回る＝マゼンタが混ざっている
+            m = min(r, b)
+            if m - g > FRINGE_THRESHOLD:
+                # マゼンタ成分を G に寄せて脱色する（色は残すが紫みを消す）
+                px[x, y] = (min(r, g + FRINGE_THRESHOLD), g,
+                            min(b, g + FRINGE_THRESHOLD), a)
+    return img
+
+
+def keep_largest(img: Image.Image) -> Image.Image:
+    """最大の連結成分（＝キャラ本体）だけ残す。
+
+    コマの境界では隣のコマの剣先などが切り出し枠に入り込む。実測では
+    本体が 4〜5万px に対し混入は 65〜854px と桁が違うので、
+    面積の閾値ではなく「最大のかたまり以外を捨てる」ほうが確実。
+    """
+    from collections import deque
+    a = img.getchannel("A")
+    w, h = img.size
+    seen = [[False] * w for _ in range(h)]
+    blobs = []
+    for sy in range(h):
+        for sx in range(w):
+            if seen[sy][sx] or a.getpixel((sx, sy)) == 0:
+                continue
+            q = deque([(sx, sy)])
+            seen[sy][sx] = True
+            blob = []
+            while q:
+                x, y = q.popleft()
+                blob.append((x, y))
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    nx, ny = x + dx, y + dy
+                    if (0 <= nx < w and 0 <= ny < h and not seen[ny][nx]
+                            and a.getpixel((nx, ny)) > 0):
+                        seen[ny][nx] = True
+                        q.append((nx, ny))
+            blobs.append(blob)
+    if len(blobs) <= 1:
+        return img
+    blobs.sort(key=len, reverse=True)
+    px = img.load()
+    for blob in blobs[1:]:
+        for x, y in blob:
+            px[x, y] = (0, 0, 0, 0)
+    return img
+
+
+def drop_specks(img: Image.Image, min_px: int = 40) -> Image.Image:
+    """孤立した小さなゴミを消す（生成物に点状のノイズが混じるため）。"""
+    from collections import deque
+    a = img.getchannel("A")
+    w, h = img.size
+    seen = [[False] * w for _ in range(h)]
+    px = img.load()
+    for sy in range(h):
+        for sx in range(w):
+            if seen[sy][sx] or a.getpixel((sx, sy)) == 0:
+                continue
+            q = deque([(sx, sy)])
+            seen[sy][sx] = True
+            blob = []
+            while q:
+                x, y = q.popleft()
+                blob.append((x, y))
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    nx, ny = x + dx, y + dy
+                    if (0 <= nx < w and 0 <= ny < h and not seen[ny][nx]
+                            and a.getpixel((nx, ny)) > 0):
+                        seen[ny][nx] = True
+                        q.append((nx, ny))
+            if len(blob) < min_px:
+                for x, y in blob:
+                    px[x, y] = (0, 0, 0, 0)
     return img
 
 
@@ -98,7 +182,8 @@ def main() -> None:
 
     os.makedirs(a.outdir, exist_ok=True)
     sheet = strip_background(Image.open(a.sheet))
-    frames = slice_frames(sheet, a.frames)
+    # 混入除去は切り出した後に行う（隣コマの映り込みはコマ単位でしか判定できない）
+    frames = [keep_largest(f) for f in slice_frames(sheet, a.frames)]
     if not a.no_align:
         frames = align_frames(frames)
     if a.size:
