@@ -2,7 +2,7 @@
   "name": "claude-monitor",
   "displayName": "Claude Monitor",
   "description": "Claude Code の使用量 / コンテキスト / ワークフロー / バックグラウンド / MCP をサイドバーで監視（ローカル中心・外部送信は為替レート取得と任意のOAuth使用量API取得のみ）",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "publisher": "cutetora",
   "private": false,
   "license": "MIT",
@@ -197,6 +197,16 @@
           "type": "boolean",
           "default": true,
           "description": "サブエージェント（Agent ツールの子タスク）の消費を使用量に合算する。既定ON。親セッションのログには子の消費が入らないため、OFFだと実際よりかなり少なく出る（実測で1.65倍の差）。二重計上は起きない（親に isSidechain 行は無い）。0.6.x 以前の集計に戻したい時だけ OFF にする ※切り替えると上限の自動推定・較正値の意味も変わる"
+        },
+        "claudeMonitor.codexSessionWindowHours": {
+          "type": "number",
+          "default": 12,
+          "description": "Codex セッションのライブ表示で対象にする期間(時間)。~/.codex/sessions を見るので、CLI と VS Code 拡張の両方が映る"
+        },
+        "claudeMonitor.codexSessionLimit": {
+          "type": "number",
+          "default": 5,
+          "description": "Codex セッションのライブ表示の最大件数（実行中が先頭に来る）"
         },
         "claudeMonitor.agentWindowHours": {
           "type": "number",

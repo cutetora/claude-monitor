@@ -1685,7 +1685,7 @@
 
     const real = codex.real;
     const u = codex.usage;
-    if (!real && !u) {
+    if (!real && !u && !(codex.sessions || []).length) {
       body.innerHTML =
         `<div class="empty-msg">使用量を取得できません。<code>codex login</code> 済みか確認してね。</div>`;
       return;
@@ -1709,8 +1709,13 @@
     };
 
     if (viewMode === "ultra") {
-      // Claude 側と揃えて 5時間窓のみ
+      // Claude 側と揃えて 5時間窓のみ。ただし実行中セッションの1行だけは残す
+      const running = (codex.sessions || []).filter((x) => x.status === "running");
+      const runLine = running.length
+        ? `<div class="ultra-rate">実行中 ${running.length}件: ${esc(running[0].lastAction || running[0].name)}</div>`
+        : "";
       body.innerHTML =
+        runLine +
         `<div class="ultra-rate">レート ${fmtTokens(rate)}/時（実効）</div>` +
         line("5h", real ? real.primaryPct : null, real ? real.primaryResetsAt : null);
       applyBarWidths(body);
@@ -1719,7 +1724,35 @@
 
     const cost = codex.cost || {};
     const src = real ? `<span class="qsrc">${esc(real.source === "http" ? "HTTP" : "app-server")}</span>` : "";
+    // 進行中のセッション（VS Code 拡張／CLI 共通。~/.codex を共有しているので両方映る）
+    const sessions = codex.sessions || [];
+    const sesHtml = sessions.length
+      ? `<div class="route-h">セッション</div>` +
+        sessions
+          .map((x) => {
+            const dot = x.status === "running" ? "running" : x.status === "stalled" ? "stalled" : "done";
+            const stat = x.status === "running" ? "実行中" : x.status === "stalled" ? "停止？" : "待機";
+            const ctx =
+              x.contextWindow && x.tokens.input > 0
+                ? ` ・文脈 ${Math.min(100, Math.round((x.tokens.input / x.contextWindow) * 100))}%`
+                : "";
+            return (
+              `<div class="cx-ses">` +
+              `<div class="cx-top"><span class="ag-dot ${dot}"></span>` +
+              `<span class="cx-name" title="${esc(x.cwd)}">${esc(x.name)}</span>` +
+              `<span class="cx-stat">${esc(stat)} ・${x.turns}往復${esc(ctx)}</span>` +
+              `<span class="ag-tok">${fmtTokens(x.tokens.total)}</span></div>` +
+              (x.lastUser ? `<div class="cx-line cx-user" title="${esc(x.lastUser)}">▸ ${esc(x.lastUser)}</div>` : "") +
+              (x.lastAgent ? `<div class="cx-line cx-agent" title="${esc(x.lastAgent)}">${esc(x.lastAgent)}</div>` : "") +
+              (x.lastAction ? `<div class="cx-line cx-act">⚙ ${esc(x.lastAction)}</div>` : "") +
+              `</div>`
+            );
+          })
+          .join("")
+      : "";
+
     let html =
+      sesHtml +
       `<div class="rate-line" title="cache読込を除く実効トークン">消費レート: <b>${fmtTokens(rate)}/時</b>（直近1h・実効）${src}</div>` +
       line("5時間窓", real ? real.primaryPct : null, real ? real.primaryResetsAt : null) +
       line("週次窓", real ? real.secondaryPct : null, real ? real.secondaryResetsAt : null);

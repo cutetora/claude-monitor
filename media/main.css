@@ -2039,3 +2039,50 @@ footer {
   background: var(--vscode-charts-green, #3fb950);
   color: var(--vscode-editor-background, #1e1e1e);
 }
+
+/* ===== Codex セッションのライブ表示 ===== */
+.cx-ses {
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.25));
+  border-radius: 4px;
+  padding: 5px 6px;
+  margin-bottom: 5px;
+}
+.cx-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+.cx-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx-stat {
+  flex: 1 1 auto;
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground, #888);
+  white-space: nowrap;
+}
+.cx-line {
+  font-size: 11px;
+  line-height: 1.5;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx-user {
+  color: var(--vscode-descriptionForeground, #888);
+}
+.cx-agent {
+  color: var(--vscode-foreground);
+}
+/* 今やっている操作は緑＝動いていることが一目で分かる */
+.cx-act {
+  font-size: 10px;
+  color: var(--vscode-charts-green, #3fb950);
+}

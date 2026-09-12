@@ -15,6 +15,7 @@ export class ClaudeWatcher {
   private watcher?: fs.FSWatcher;
   private rootWatcher?: fs.FSWatcher;
   private tmpWatcher?: fs.FSWatcher;
+  private codexWatcher?: fs.FSWatcher;
   private pollTimer?: NodeJS.Timeout;
   private debounceTimer?: NodeJS.Timeout;
 
@@ -25,6 +26,10 @@ export class ClaudeWatcher {
   ) {}
 
   start() {
+    // Codex のセッションログも見る。CLI と VS Code 拡張が同じ ~/.codex を共有するので、
+    // 拡張側のセッション進行もここに追記される＝ライブ表示の更新契機になる。
+    this.startCodex();
+
     const target = path.join(this.claudeDir, "projects");
     if (!fs.existsSync(target)) return;
 
@@ -92,7 +97,22 @@ export class ClaudeWatcher {
     this.debounceTimer = setTimeout(() => this.onChange(), this.debounceMs);
   }
 
+  /** ~/.codex/sessions を監視する。無ければ何もしない。 */
+  private startCodex() {
+    const home = process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
+    const target = path.join(home, "sessions");
+    if (!fs.existsSync(target)) return;
+    try {
+      this.codexWatcher = fs.watch(target, { recursive: true }, (_e, filename) => {
+        if (!filename || filename.toString().endsWith(".jsonl")) this.fire();
+      });
+    } catch {
+      /* recursive 非対応なら既存のポーリングで拾う */
+    }
+  }
+
   dispose() {
+    this.codexWatcher?.close();
     if (this.debounceTimer) clearTimeout(this.debounceTimer);
     if (this.pollTimer) clearInterval(this.pollTimer);
     this.rootWatcher?.close();

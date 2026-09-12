@@ -4,6 +4,7 @@ import { collectUsage, collectDaily, UsageSummary } from "../data/usage";
 import { collectCodexPlan, CodexPlanInfo, resolveCodexDir } from "../data/codexplan";
 import { collectCodexUsage, collectCodexDaily, CodexUsageSummary } from "../data/codexusage";
 import { fetchCodexUsage, CodexRealUsage, CodexUsageSource } from "../data/codexreal";
+import { collectCodexSessions, CodexSessionInfo } from "../data/codexsession";
 import { QuotaHistory, RangeKey, Rollup } from "../data/quotahistory";
 import { collectAgents, AgentInfo } from "../data/agents";
 import { detectSkillCandidates, loadSkillTexts, SkillCandidate } from "../data/skillsuggest";
@@ -77,6 +78,8 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
   private codexRealInFlight = false;
   private codexUsage?: CodexUsageSummary;
   private codexUsageAtMs = 0;
+  private codexSessions: CodexSessionInfo[] = [];
+  private codexSessionsAtMs = 0;
   private backfillAtMs = 0;
   private quotaRange: RangeKey = "week";
   private agents: AgentInfo[] = [];
@@ -126,6 +129,28 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
         });
     }
     return this.codexReal;
+  }
+
+  /**
+   * Codex セッションのライブ状態。ファイル監視で更新されるので短めのキャッシュにする
+   * （走査は直近ぶんだけなので実測2ms）。
+   */
+  private ensureCodexSessions(): CodexSessionInfo[] {
+    const cfg = vscode.workspace.getConfiguration("claudeMonitor");
+    if (!cfg.get<boolean>("codexEnabled", false)) return [];
+    const now = Date.now();
+    if (now - this.codexSessionsAtMs > 3000) {
+      try {
+        this.codexSessions = collectCodexSessions(resolveCodexDir(), {
+          windowHours: cfg.get<number>("codexSessionWindowHours", 12) || 12,
+          limit: cfg.get<number>("codexSessionLimit", 5) || 5,
+        });
+      } catch {
+        /* 読めなければ前回の結果を使う */
+      }
+      this.codexSessionsAtMs = now;
+    }
+    return this.codexSessions;
   }
 
   /** Codex のローカル集計。ログ走査なので60sキャッシュ。 */
@@ -601,6 +626,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
           planMonthlyUsd: codexMonthlyUsd,
           usage: codexUsage,
           cost: codexCost,
+          sessions: this.ensureCodexSessions(),
           real: codexReal
             ? {
                 primaryPct: codexReal.primary?.utilization ?? null,
