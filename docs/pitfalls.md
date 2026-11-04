@@ -226,3 +226,76 @@ RGBA のまま `convert("P")` すると透明色がパレット0番に入り、G
 生成モデルは貫通を避けて右腕を前寄りに保つ解を選ぶため、腕の前後反転が弱くなる。
 無理に指示すると、剣が体の前に回り込む不自然な姿勢になる（実測: 5コマ目が破綻）。
 剣持ちキャラでは「腕を大きく振る」と「剣の自然な保持」が両立しにくいと理解しておく。
+
+## advisor（`--advisor` / `/advisor`）の会話ログ上の形（2026-11-04 実測、Claude Code 2.1.312）
+
+- 呼び出しは assistant 行の `content` に `{"type":"server_tool_use","name":"advisor","input":{}}`、
+  結果は `{"type":"advisor_tool_result","content":{"type":"advisor_redacted_result","encrypted_content":"…"}}`。
+  **助言の本文は暗号化されていて読めない。** 「最後の助言」を画面に出すことはできない。
+- advisor のトークンは `message.usage.iterations[]` の `{"type":"advisor_message","model":"claude-opus-5-5",...}` に入る。
+  **`usage` 直下の数値には含まれない**（直下はメインのモデルの分だけ）。直下だけ数えると advisor の Opus 分が丸ごと漏れる。
+- advisor の入力は**キャッシュが効かない**（実測: input 46,091 / cache_read 0）。会話が長いほど1回の相談が高くつく。
+- 1つの応答が content ブロックごとに別の行へ書かれ、**全行に同じ `usage` が付く**（実測: 同じ `message.id` の4行）。
+  行ごとに足すとブロック数ぶん重複して数える。数える時は `message.id` で1回にまとめる。
+- セッションの冒頭に `{"type":"attachment","attachment":{"type":"advisor_tool","available":true,"model":"…"}}` が出る。advisor が有効かどうかはこれで判定できる。
+
+## フロー表示（Flow パネル）の前提
+
+- 会話ログの形式は公開仕様ではない。読めない行・知らない type は黙って飛ばす。
+- サブエージェントの「進捗 %」はどこにも記録されていない。回る輪＋ツール回数＋経過時間で出し、% は作らない。
+- ログは数十MBになる。毎回まるごと読まず、前回のバイト位置から後ろだけ読む。書きかけの最終行は次回に回す。
+- webview の CSP は `style-src` に `'unsafe-inline'` が無いので、HTML 文字列内の `style="…"` は効かない（JS の `el.style.x = …` は効く）。外部フォントも読めない。
+- キャラ画像は拡張に同梱しない（モデル名の商標）。ユーザー指定のフォルダを `localResourceRoots` に足して読む。
+
+## Flow の外部ツール箱（Unity / Codex）
+
+- Unity の箱は**会話ログに残る MCP 呼び出し（`mcp__ai-game-developer__<ツール名>`）だけ**から作る。エディタ側の状態（コンパイル中・再生中）は、Claude が `editor-application-get-state` を呼ぶまで見えない。「Unity が今何をしているか」ではなく「Claude が Unity で何をしているか」を見せる箱。
+- MCP の呼び出しは数秒で終わる。最後の呼び出しから `claudeMonitor.flow.activityGraceSec`（既定30秒）は「作業中」を保つ。値は決め打ちなので設定にした。
+- サーバー名が `ai-game-developer` 以外のプロジェクト（`unity*`）も拾う正規表現にしてある。別名で入れていると拾えない。
+- Codex の箱は `collectCodexSessions`（~/.codex のログ）を3秒ごとに読む。`claudeMonitor.codexEnabled` が OFF だと「無効」と出る。Claude のログには出ないので、メインからの枝分かれの線は引かない（Claude が起動したサブではない）。
+- Unity MCP のツール名は README（パッケージ v1.6.0）で確認。`script-execute` / `reflection-method-call` は任意コードを動かせる。許可リストに入れる時は毎回確認にする。
+
+## 相談役（opus-advisor サブエージェント）と advisor ツールの費用（2026-11-05 実測）
+
+- advisor ツールは**2回続けてもキャッシュが効かない**（1回目 46,655 / 2回目 48,087 入力、cache_read 0。間は90秒）。毎回、会話全体を定価で読む。
+- 同じ質問の費用（CLI の `modelUsage` の値）: Sonnet+advisor $0.335（Opus 分 $0.230）／Opus 単独 high $0.371／Sonnet+相談役サブエージェント $0.220（Opus 分 $0.085）。各1回の測定で、質問も1つだけ。
+- 相談役は `omitClaudeMd: true` で CLAUDE.md を読まないため、Opus 側の前提が約 5k トークンで済む（単独 Opus は約 43k）。代わりに CLAUDE.md の約束（口調・率直さ）は定義ファイルの本文に書き込んである。
+- **Opus 5.5 の実際の単価は、測定値から逆算すると入力 $4 / 出力 $20 / キャッシュ書き込み 5分 $5・1時間 $8 / 読み 約 $0.4（per Mtok）。** claude-monitor の `claudeMonitor.pricing` の既定（opus 15/75）は古く、Flow の「概算」が約3.7倍に出る。
+- Flow は相談役を名前（`opus-advisor`、`CONSULT_AGENT`）で見分ける。別の名前で作ると専用カードに出ずサブの枠に出る。
+- 深さのスイッチは定義ファイルの `effort:` の1行だけを書き換える。動いているセッションが定義を読み直すかは未確認（新しい相談役の起動から効く想定）。
+
+## effort（深さ）の取り方
+
+- 会話ログの `{"type":"api-request",...}` 行の `params.model` と `params.output_config.effort` から取る（2.1.312〜2.1.318 で実測）。行は数十KBあるので JSON.parse せず正規表現で抜く。
+- メインのログにはタイトル生成などで別モデル（Haiku）の要求も混ざる。モデルごとに effort を持ち、メインのモデルの値だけ表示する。
+- advisor ツールの深さはログに出ない（サーバー側で決まる）。
+
+## 定期実施（Windows タスクスケジューラ）と Git カード
+
+**後戻りが高い所（先に決めたこと）**
+- 続きメモは**拡張がログから機械的に作る**（Claude に要約させない）。95% を超えた時点で Claude に書かせると、足りない枠を使うため。保存先はリポジトリの外（`~/.claude/flow/handoff/`）。
+- 実行方式は「メモから新しい会話」が既定。`resume` は会話が小さい（既定15万トークン未満）か、ユーザーが「文脈重視」にした時だけ提案する。会話の再開はキャッシュが切れていて全文を定価で読み直す（実測: モデル変更で `cache_missed_input_tokens` 382,767）。`--fork-session` で分岐させ、VS Code で開いている会話と書き込みが重ならないようにする。
+- タスクは**ユーザーが承認ボタンを押した時にだけ**登録する。登録するのは「ログオン中のみ・通常権限（Limited）・現在のユーザー」。スリープから起こす（WakeToRun）が、電源が落ちていると動かない。
+- 実行スクリプト（`~/.claude/flow/flow-run.mjs`）は拡張のフォルダではなく `~/.claude/flow/` に置く（拡張を更新するとフォルダ名が変わり、予約したタスクが壊れるため）。`claude` の絶対パスも承認時に job に書く（タスクの PATH は対話シェルと違う）。
+- 実行直前に job ファイルを読み直し、`approved` でなければ何もしない（取り消しの競合を防ぐ）。
+- 無人実行は承認できないので、確認が要る操作は拒否される。git の commit/push は無人では行わず「承認待ち」にして、Git カードの承認ボタンで人が実行する。
+- 使用率の判定は OAuth の実測（Monitor が持つ値）。実行スクリプトは認証情報に触らず、予約時刻（リセット＋数分）で動く。**Claude の枠切れ時のログの形は見本が無く未確認**（ログにあったのは Codex の枠切れだけ）。
+
+**Git カード**
+- ボタンは「ユーザーが押した＝その1回の明示的な OK」。実行前にモーダルで対象（ブランチ・コミット数・リモート・ファイル）を見せる。`push` は毎回確認、`--force` と `--no-verify` は使わない。
+- コマンドは `execFile`（シェルを通さない）で実行する。コミットメッセージは引数配列で渡す。
+- 未追跡ファイルは自動でステージしない（秘密のファイルを巻き込むため）。追跡中の変更だけを `git add -u` する。
+- main / master への push は追加の確認を出す。detached HEAD では push しない。
+
+**確認済み（2026-11-05）**: 本物の claude で `--permission-mode dontAsk --disallowedTools "Bash(git commit:*)" …` を試し、`git commit` は拒否されて `permission_denials` に載った（作業ツリーは未コミットのまま）。ユーザーの settings.json は defaultMode が auto で許可リストも広いが、`--disallowedTools` は効いた。**未確認**: 実際のタスクスケジューラへの登録・起動（生成した PowerShell の構文は確認、登録はユーザーの承認ボタンでしか行わないため未実施）、`--resume --fork-session` の無人実行。
+
+## アカウント切り替え（0.20.2 で作り、0.20.3 で削除）
+
+使わないと判断して外した。もう一度作る時のために、試して分かったことだけ残す。
+
+- 方式: アカウントごとに設定フォルダ（`CLAUDE_CONFIG_DIR`）を分ける。`.credentials.json` の入れ替えは、動いている別の窓の Claude が、トークン更新の時に自分のアカウントで上書きしてアカウントが入れ替わる危険があるのでやらない。
+- 拡張（anthropic.claude-code）は、`claudeCode.environmentVariables` の `CLAUDE_CONFIG_DIR` を、ドライブ文字付きの絶対パス（または UNC）の時だけ claude に渡す（拡張のコードで確認。それ以外は黙って無視）。設定はマシン全体の範囲で、切り替えると全ての窓の「新しい会話」に効く。
+- 共有（この PC で実測）: CLAUDE.md はアカウント側を `@<元>/CLAUDE.md` の1行にすれば読み込める（絶対パスの `@` が効くのを確認）。フォルダはジャンクションが管理者権限なしで作れる。ファイルのシンボリックリンクは管理者権限が要る。ハードリンクは別ファイルを作って置き換える書き込みでリンク先が古いまま残るので使えない。
+- **フォルダの削除は、先にジャンクションを `fs.rmdirSync`（非再帰）で外す**。丸ごと消すとリンク先の本物（skills など）まで消える危険がある。
+- 実機での切り替え・`claude auth login`・`.claude.json`（プロジェクトごとの MCP）の扱いは、結局試していない。
+- 枠が切れたら別のアカウントへ自動で切り替える機能は、枠の回避に当たり規約に反する可能性が高いので作らない。

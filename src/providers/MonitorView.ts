@@ -88,6 +88,11 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
   private skillAtMs = 0;
   private notifiedSkills = new Set<string>(); // skill提案の重複通知防止
   private routing?: RoutingLog;
+  /**
+   * 直近の再描画で決まった5時間枠の使用率とリセット時刻。Flow パネルが読む。
+   * pct5h は実測（OAuth）があればそれ、無ければ推定。Monitor パネルが一度も開かれていないと null のまま。
+   */
+  public quota5h: { pct5h: number | null; reset5hAt: number | null; src: string; pctWeekly: number | null; resetWeeklyAt: number | null; atMs: number } | null = null;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -444,6 +449,14 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
       realPct5h,
       realPctWeekly,
       weeklyScoped: real?.weeklyScoped ?? [], // 週間のモデル別枠（Fable等・無ければ空）
+    };
+    this.quota5h = {
+      pct5h: realPct5h ?? (limit5h > 0 && usage ? (usage.window5h.effective / limit5h) * 100 : null),
+      reset5hAt: resets.reset5hAt || null,
+      src: src5h,
+      pctWeekly: realPctWeekly ?? (limitWeekly > 0 && usage ? (usage.weekly.effective / limitWeekly) * 100 : null),
+      resetWeeklyAt: resets.resetWeeklyAt || null,
+      atMs: Date.now(),
     };
 
     const costCfg = resolveCostConfig();

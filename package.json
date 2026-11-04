@@ -2,7 +2,7 @@
   "name": "claude-monitor",
   "displayName": "Claude Monitor",
   "description": "Claude Code の使用量 / コンテキスト / ワークフロー / バックグラウンド / MCP をサイドバーで監視（ローカル中心・外部送信は為替レート取得と任意のOAuth使用量API取得のみ）",
-  "version": "0.16.1",
+  "version": "0.20.3",
   "publisher": "cutetora",
   "private": false,
   "license": "MIT",
@@ -35,6 +35,11 @@
           "type": "webview",
           "id": "claudeMonitor.view",
           "name": "Monitor"
+        },
+        {
+          "type": "webview",
+          "id": "claudeMonitor.flow",
+          "name": "Flow"
         }
       ]
     },
@@ -61,6 +66,16 @@
     "configuration": {
       "title": "Claude Monitor",
       "properties": {
+        "claudeMonitor.flow.activityGraceSec": {
+          "type": "number",
+          "default": 30,
+          "description": "Flow パネルの Unity 箱で、最後のツール呼び出しから何秒間を「作業中」として見せ続けるか（MCP の呼び出しは数秒で終わるため）"
+        },
+        "claudeMonitor.flow.charaDir": {
+          "type": "string",
+          "default": "",
+          "description": "Flow パネルのキャラ画像のフォルダ。中に sonnet/ haiku/ opus/ fable/ unity/ codex/ を置き、各フォルダに idle.png・run.png・done.png・fail.png・read.png・think.png（と *_bust.png）を入れる。空なら頭文字の丸で表示。画像は拡張に同梱しない"
+        },
         "claudeMonitor.claudeDir": {
           "type": "string",
           "default": "",

@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { MonitorViewProvider } from "./providers/MonitorView";
+import { FlowViewProvider } from "./providers/FlowView";
 import { ClaudeWatcher } from "./watch";
 import { resolveClaudeDir } from "./data/paths";
 import { setupClaudeCodeTodo } from "./setupIntegration";
@@ -14,6 +15,16 @@ export function activate(context: vscode.ExtensionContext) {
       MonitorViewProvider.viewType,
       provider
     )
+  );
+
+  // Flow パネル（今のセッションの枝分かれ表示）。5時間枠の % は Monitor 側の計算を借りる
+  const flow = new FlowViewProvider(context.extensionUri, () => provider.quota5h);
+  context.subscriptions.push({ dispose: () => flow.dispose() });
+  context.subscriptions.push(vscode.window.registerWebviewViewProvider(FlowViewProvider.viewType, flow));
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("claudeMonitor.flow.charaDir")) flow.onConfigChanged();
+    })
   );
 
   context.subscriptions.push(
