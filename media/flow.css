@@ -277,7 +277,7 @@ header{flex-wrap:wrap}
   .pill{font-size:10px;padding:1px 7px}
   .ext-wrap{margin:-20px 0 -16px}
   .center{padding:0 16px}
-  .autos{grid-template-columns:1fr;gap:10px}
+  .autos{grid-template-columns:minmax(0,1fr);gap:10px} /* 1fr だと長いブランチ名（nowrap）の幅まで列が広がって、カードが横に溢れる */
   .auto-wrap{margin:0}
   .auto-card{padding:10px;gap:8px}
   .auto-card .ava{--s:44px}
@@ -442,7 +442,10 @@ body .ext-wrap.auto-wrap,body[data-density] .ext-wrap.auto-wrap{margin:0}
 .save.quiet .save-h{padding:3px 12px;cursor:default;gap:6px}
 .save.quiet .save-h b{font-size:12px;color:var(--mute)}
 .save.quiet .save-sub,.save.quiet .caret{display:none}
-body[data-density="compact"] .save-body,body[data-density="min"] .save-body{display:none!important}
+body[data-density="min"] .save-body{display:none!important}
+body[data-density="compact"] .save-body{padding:5px 10px 7px}
+body[data-density="compact"] .save-body .note{display:none}
+body[data-density="compact"] .save-parts{margin:5px 0 0;padding-top:4px}
 body[data-density="compact"] .save-h{padding:5px 10px}
 body[data-density="compact"] .save-h b,body[data-density="min"] .save-h b{font-size:14px}
 body[data-density="min"] .save-h{padding:3px 8px}

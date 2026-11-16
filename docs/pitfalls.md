@@ -330,3 +330,14 @@ RGBA のまま `convert("P")` すると透明色がパレット0番に入り、G
 - `pulse(id, color, dur, rev)`: 線は相談役→メインの向きで引いてある。呼ぶ時（spawn）は `rev=true` でメイン→相談役。線の元の太さ・濃さは `dataset.w` / `dataset.o` に持たせて、光り終わったら戻す（線ごとに違うので固定値にしない）。
 - 確認用のヘッドレス Chrome で、`/json/new?URL` の URL は **`encodeURIComponent` で丸ごと符号化する**。`encodeURI` だと、最初の `&` 以降のクエリ（`d=`、`m=` など）が DevTools 側に取られて、ページに届かない。
 
+## グリッド列は `minmax(0,1fr)` にする（0.22.1）
+
+- `grid-template-columns:1fr` は `minmax(auto,1fr)` なので、列が中身の**最小幅**まで広がる。`white-space:nowrap` の長い文字（ブランチ名など）があると、`text-overflow:ellipsis` が効かず、カードが画面から溢れる。**テキストを入れるグリッド・フレックスの列は `minmax(0,1fr)` / `min-width:0` にする。**
+- 確かめ方: 長いブランチ名（`feat/flow-panel-very-long-branch-name-…`）の見本データで、`#gitCard` の `getBoundingClientRect().right` が `innerWidth` を超えないこと。
+- 未対応: 幅240px以下では、メインのチップや「Unity / Codex」のラベルなど、Git と無関係の要素が溢れる（サイドバーの実用的な幅ではない）。
+
+## 相談役の model 表示と、簡略での節約内訳（0.22.2）
+
+- 相談役の定義ファイルの `model` は、`opus` / `fable` 以外もあり得る（`inherit`＝メインと同じ、行なし、フルID）。UI で「Opus」と決め打ちしない。ボタンの点灯は opus / fable の時だけ。
+- 節約カードの内訳（`.save-body`）は、簡略（compact）でも出す。自動密度（`fitDensity`）は開いた状態で高さを測るので、収まらなければ最小へ落ちる（その時だけ内訳が隠れる）。見本データのページで内訳を確かめる時は、`parts` の各要素に **`family`**（`key` ではない）を入れる。
+

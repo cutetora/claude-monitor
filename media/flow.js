@@ -549,9 +549,11 @@
     const st = run ? "think" : justFail ? "fail" : justDone ? "done" : "idle";
     $("consult").classList.toggle("active", !!run);
     $("consult").classList.toggle("off", !c.exists);
-    const cf = famOf(c.model) === "other" ? "opus" : famOf(c.model); // model が書かれていない・読めない時は Opus 扱い（既定の表示）
-    setChip($("consChip"), cf, cf[0].toUpperCase() + cf.slice(1) + " · 相談役");
-    setAva($("avaCons"), cf, st);
+    // model が opus / fable 以外（行なし・inherit・フルID など）の時は、モデル名を断定しない。アバターだけは既定の Opus の子
+    const cf = famOf(c.model), known = cf === "opus" || cf === "fable";
+    const mname = known ? cf[0].toUpperCase() + cf.slice(1) : c.model === "inherit" ? "継承" : c.model || "未指定";
+    setChip($("consChip"), known ? cf : "other", mname + " · 相談役");
+    setAva($("avaCons"), known ? cf : "opus", st);
     $("consState").textContent = !c.exists ? "定義ファイルなし" : run ? "考え中… " + dur(now - (run.startedAt || now)) + (run.effort ? " · " + run.effort : "") : "STANDBY" + (last && last.effort ? " · 前回 " + last.effort : "");
     $("consState").classList.toggle("busy", !!run);
     $("consCalls").textContent = c.count;
@@ -562,7 +564,7 @@
       b.disabled = !c.exists;
     });
     document.querySelectorAll("#cmodel button").forEach((b) => {
-      b.classList.toggle("on", b.dataset.md === cf && !!c.model);
+      b.classList.toggle("on", known && b.dataset.md === cf);
       b.disabled = !c.exists;
     });
     const ul = $("consList");
