@@ -16,6 +16,7 @@ python tools/cut_chara.py <シート> <出力フォルダ> <表情名,…> [大�
 | sonnet_sheet.png | `sonnet/` | idle, run, done, fail | 2×2 |
 | haiku_sheet_v2.png | `haiku/` | idle, run, done, fail | 2×2 |
 | opus_sheet_v2.png | `opus/` | idle, read, think, done | 2×2 |
+| fable_sheet.png | `fable/` | idle, run, read, think, done, fail | 3×2（`python tools/cut_chara.py … idle,run,read,think,done,fail 256 3 2`） |
 | unity_sheet.png | `unity/` | idle, run, done, fail | 2×2 |
 | codex_sheet.png | `codex/` | idle, run, done, fail | 2×2 |
 | sched_sheet.png | `sched/` | idle, wait, run, ask, done, fail | 3×2 |

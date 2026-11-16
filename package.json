@@ -2,7 +2,7 @@
   "name": "claude-monitor",
   "displayName": "Claude Monitor",
   "description": "Claude Code の使用量 / コンテキスト / ワークフロー / バックグラウンド / MCP をサイドバーで監視（ローカル中心・外部送信は為替レート取得と任意のOAuth使用量API取得のみ）",
-  "version": "0.20.3",
+  "version": "0.22.0",
   "publisher": "cutetora",
   "private": false,
   "license": "MIT",
@@ -70,6 +70,11 @@
           "type": "number",
           "default": 30,
           "description": "Flow パネルの Unity 箱で、最後のツール呼び出しから何秒間を「作業中」として見せ続けるか（MCP の呼び出しは数秒で終わるため）"
+        },
+        "claudeMonitor.flow.savingsBaseline": {
+          "type": "string",
+          "default": "claude-opus-5-5",
+          "description": "Flow の「節約」カードの比較基準。「全部このモデルでやっていたら」の費用との差を出す。単価表（claudeMonitor.pricing）で引けるモデル名にする"
         },
         "claudeMonitor.flow.charaDir": {
           "type": "string",
@@ -201,12 +206,16 @@
         "claudeMonitor.pricing": {
           "type": "object",
           "default": {
-            "opus": { "in": 15, "out": 75, "cacheWrite": 18.75, "cacheRead": 1.5 },
+            "fable": { "in": 10, "out": 50, "cacheWrite": 12.5, "cacheRead": 0.25 },
+            "opus": { "in": 5, "out": 25, "cacheWrite": 6.25, "cacheRead": 0.5 },
+            "opus-5-5": { "in": 4, "out": 20, "cacheWrite": 5, "cacheRead": 0.2 },
             "sonnet": { "in": 3, "out": 15, "cacheWrite": 3.75, "cacheRead": 0.3 },
+            "sonnet-5": { "in": 2, "out": 10, "cacheWrite": 2.5, "cacheRead": 0.2 },
             "haiku": { "in": 1, "out": 5, "cacheWrite": 1.25, "cacheRead": 0.1 },
-            "default": { "in": 3, "out": 15, "cacheWrite": 3.75, "cacheRead": 0.3 }
+            "haiku-5-5": { "in": 0.1, "out": 0.5, "cacheWrite": 0.125, "cacheRead": 0.01 },
+            "default": { "in": 2, "out": 10, "cacheWrite": 2.5, "cacheRead": 0.2 }
           },
-          "description": "モデル別単価表（$/Mtok）。キーはモデル名へ部分一致。価格は変動するので現行値に調整可。in/out/cacheWrite/cacheRead"
+          "description": "モデル別単価表（$/Mtok）。キーはモデル名へ部分一致（長いキーが優先: opus-5-5 は opus より先）。価格は変動するので現行値に調整可。in/out/cacheWrite/cacheRead。既定は Opus 5.5=4/20、Sonnet 5/5.5=2/10、Haiku 5.5=0.1/0.5、Opus 5・4.x=5/25、Fable=10/50 ほか（公式の価格表より。キャッシュ書き込み=入力×1.25 は推定）"
         },
         "claudeMonitor.includeSubagentUsage": {
           "type": "boolean",

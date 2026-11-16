@@ -3,9 +3,10 @@ import * as fs from "fs";
 import * as path from "path";
 import { resolveClaudeDir, resolveCostConfig } from "../data/paths";
 import { rateFor } from "../data/cost";
+import { computeSavings, sessionRows } from "../data/savings";
 import { FlowSession, ModelWindow, pickSessionFile, familyOf, splitConsult, CONSULT_AGENT } from "../data/flow";
 import { FlowAutomation } from "./flowAutomation";
-import { EFFORTS, readEffort, setEffort, type Effort } from "../data/advisoragent";
+import { EFFORTS, CONSULT_MODELS, readEffort, setEffort, readModel, setModel, type Effort, type ConsultModel } from "../data/advisoragent";
 import { collectCodexSessions, type CodexSessionInfo } from "../data/codexsession";
 import { resolveCodexDir } from "../data/codexplan";
 import { readAdvisorModel, writeAdvisorModel } from "../data/advisorsetting";
@@ -76,6 +77,8 @@ export class FlowViewProvider implements vscode.WebviewViewProvider {
         void this.toggleAdvisor();
       } else if (msg?.type === "consultEffort" && typeof msg.level === "string") {
         this.setConsultEffort(msg.level);
+      } else if (msg?.type === "consultModel" && typeof msg.model === "string") {
+        this.setConsultModel(msg.model);
       } else if (msg?.type === "gitCommit") void this.auto.gitCommit();
       else if (msg?.type === "gitPush") void this.auto.gitPush();
       else if (msg?.type === "schedStart") void this.auto.schedStart(this.extensionUri);
@@ -172,11 +175,12 @@ export class FlowViewProvider implements vscode.WebviewViewProvider {
   }
 
   /** 相談役の定義ファイルの effort。ファイルが無ければ exists=false */
-  private consultDef(): { exists: boolean; effort: Effort | null } {
+  private consultDef(): { exists: boolean; effort: Effort | null; model: string | null } {
     try {
-      return { exists: true, effort: readEffort(fs.readFileSync(this.agentFile(), "utf8")) };
+      const raw = fs.readFileSync(this.agentFile(), "utf8");
+      return { exists: true, effort: readEffort(raw), model: readModel(raw) };
     } catch {
-      return { exists: false, effort: null };
+      return { exists: false, effort: null, model: null };
     }
   }
 
@@ -191,6 +195,20 @@ export class FlowViewProvider implements vscode.WebviewViewProvider {
       this.dirty = true;
     } catch (e) {
       void vscode.window.showErrorMessage(`相談役の深さを変えられませんでした: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+
+  /** 相談に使うモデル。定義ファイルの model の1行だけを書き換える（次に起動する相談役から効く） */
+  private setConsultModel(model: string) {
+    if (!(CONSULT_MODELS as readonly string[]).includes(model)) return;
+    try {
+      const f = this.agentFile();
+      const raw = fs.readFileSync(f, "utf8");
+      const out = setModel(raw, model as ConsultModel);
+      if (out !== raw) fs.writeFileSync(f, out, "utf8");
+      this.dirty = true;
+    } catch (e) {
+      void vscode.window.showErrorMessage(`相談役のモデルを変えられませんでした: ${e instanceof Error ? e.message : e}`);
     }
   }
 
@@ -280,6 +298,22 @@ export class FlowViewProvider implements vscode.WebviewViewProvider {
     const st = s?.state;
     const calls = (st?.advisorCalls || []).map((c) => ({ ...c, costUsd: cost(c.model, c.inputTokens, c.outputTokens) }));
     const q = this.getQuota();
+    // 節約カード: 「全部 baseline のモデルでやっていたら」との差。セッション単位と直近5時間の2通り
+    const baseline = vscode.workspace.getConfiguration("claudeMonitor").get<string>("flow.savingsBaseline", "claude-opus-5-5") || "claude-opus-5-5";
+    const rateOf = (m: string) => rateFor(m, pricing);
+    const savings = {
+      baseline,
+      session: s && st
+        ? computeSavings(
+            sessionRows(st.usage, s.subList().map((x) => ({ advisor: x.agentType === CONSULT_AGENT, model: x.model, tokens: x.tokens })), st.advisorCalls),
+            rateOf,
+            baseline
+          )
+        : null,
+      window: computeSavings(this.window.usageRows(), rateOf, baseline),
+      // Codex が肩代わりした分は、料金体系が別なので金額には混ぜず、トークン数だけ見せる
+      codexTokens: this.codex.reduce((a, c) => a + c.tokens.total, 0),
+    };
     return {
       now,
       session: s ? { id: s.sessionId, project: s.project, title: st!.title } : null,
@@ -338,6 +372,7 @@ export class FlowViewProvider implements vscode.WebviewViewProvider {
         resetWeeklyAt: q?.resetWeeklyAt && q.resetWeeklyAt > now ? q.resetWeeklyAt : null,
         byFamily: this.window.totals(),
       },
+      savings,
       chara: this.charaMap(),
     };
   }
@@ -356,6 +391,7 @@ export class FlowViewProvider implements vscode.WebviewViewProvider {
     return {
       exists: def.exists,
       effort: def.effort,
+      model: def.model,
       count: items.length,
       totalTokens: items.reduce((a, c) => a + c.tokens.in + c.tokens.out + c.tokens.cacheRead + c.tokens.cacheWrite, 0),
       totalCost: items.some((c) => c.costUsd != null) ? items.reduce((a, c) => a + (c.costUsd || 0), 0) : null,

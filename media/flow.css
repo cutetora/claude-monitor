@@ -153,7 +153,7 @@ header{flex-wrap:wrap}
 .calls li.new{animation:in .45s cubic-bezier(.2,.8,.2,1);background:rgba(177,140,255,.16)}
 
 /* center */
-.center{display:flex;flex-direction:column;align-items:center;gap:56px;min-width:0}
+.center{display:flex;flex-direction:column;align-items:center;gap:56px;min-width:0;padding:0 20px}
 #main{--c:var(--sonnet);width:min(440px,100%);display:flex;gap:14px;align-items:center}
 #main .body{flex:1;min-width:0}
 #main .ava{--s:84px;margin:-14px -4px -10px -6px}
@@ -186,18 +186,20 @@ header{flex-wrap:wrap}
 #back .task{font-size:14px;margin:6px 0 0;white-space:normal}
 
 /* 外部ツール（Unity / Codex）。Claude が起動したサブではないので、枝分かれの線は引かない */
-.ext-wrap{width:100%;display:flex;flex-direction:column;gap:8px;margin-top:-28px}
-.ext{display:flex;flex-wrap:wrap;gap:8px}
-.ext-card{display:flex;gap:10px;align-items:center;min-width:0;transition:border-color .4s,box-shadow .4s,opacity .4s}
+.ext-wrap{width:100%;display:flex;flex-direction:column;gap:8px;margin:-26px 0 -22px}
+.ext{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:22px;row-gap:8px;align-items:start}
+#extUnity{grid-column:1;justify-self:start}
+#extCodex{grid-column:2;justify-self:end}
+.ext-card{display:flex;gap:8px;align-items:center;min-width:0;transition:border-color .4s,box-shadow .4s,opacity .4s}
 /* 使っている時: 顔（56px）と、見出し・説明・状態の3行が収まる大きさ。長い文字は省略（…）にする */
-.ext-card:not(.mini){flex:1 1 100%;padding:10px 12px;min-height:80px}
-.ext-card .ava{--s:56px;flex:none}
+.ext-card:not(.mini){width:100%;justify-self:stretch;padding:8px 10px;min-height:76px}
+.ext-card .ava{--s:48px;flex:none}
 .ext-card .eb{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;align-items:stretch}
 .ext-card .nm{font-weight:700;font-size:13.5px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ext-card .desc{display:block;font:11.5px/1.35 var(--mono);color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ext-card .pill{display:block;align-self:flex-start;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px}
 /* 使っていない時は小さなチップ（顔 30px ＋ 名前） */
-.ext-card.mini,body[data-density] .ext-card.mini{flex:0 0 auto;max-width:100%;padding:3px 12px 3px 4px;border-radius:999px;opacity:.65}
+.ext-card.mini,body[data-density] .ext-card.mini{width:auto;max-width:100%;padding:3px 12px 3px 4px;border-radius:999px;opacity:.65}
 .ext-card.mini .ava{--s:30px}
 .ext-card.mini .eb{flex:0 0 auto;width:max-content;max-width:10em}
 .ext-card.mini .desc,.ext-card.mini .pill{display:none}
@@ -205,7 +207,7 @@ header{flex-wrap:wrap}
 .sub .eff{font:10.5px var(--mono);color:var(--mute);min-height:1em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 
 /* Automation（Git カードと定期実施カード） */
-.auto-wrap{margin-top:-28px}
+.auto-wrap{margin:0}
 .autos{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .auto-card{--c:var(--sub);display:flex;gap:12px;align-items:flex-start;padding:14px}
 .auto-card#gitCard{--c:var(--git,#f05133)}
@@ -231,10 +233,10 @@ header{flex-wrap:wrap}
 /* log */
 .panel{margin-top:28px;border-radius:16px;border:1px solid var(--bd);background:rgba(255,255,255,.025);overflow:hidden}
 .panel-h{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--bd)}
-#log{list-style:none;margin:0;padding:8px;height:200px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+#log{list-style:none;margin:0;padding:8px;height:200px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-start}
 #log li{--c:var(--sub);display:grid;grid-template-columns:66px 12px 84px minmax(0,1fr);gap:10px;align-items:center;padding:6px 8px;border-radius:8px}
 #log li.new{animation:in .45s cubic-bezier(.2,.8,.2,1)}
-#log li:last-child{background:rgba(255,255,255,.035)}
+#log li:first-child{background:rgba(255,255,255,.035)}
 #log .t{font:12px var(--mono);color:var(--mute)}
 #log .d{width:7px;height:7px;border-radius:50%;background:var(--c);box-shadow:0 0 8px var(--c)}
 #log .w{font:500 12px var(--mono);color:var(--c);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -248,7 +250,7 @@ header{flex-wrap:wrap}
   .wrap{padding:12px 10px 16px}
   header{margin-bottom:12px}
   .stage{grid-template-columns:1fr;gap:16px}
-  .left{gap:12px}
+  .left{gap:12px;margin-bottom:12px} /* 相談役とメインの間の線に、矢印とラベルを置く余白 */
   .card{padding:12px;border-radius:14px}
   .donut-wrap{grid-template-columns:92px 1fr;gap:12px;margin-top:8px}
   .donut{width:92px;height:92px}
@@ -273,9 +275,10 @@ header{flex-wrap:wrap}
   .sub .nm{font-size:12px}
   .sub .desc,.sub .step{display:none}
   .pill{font-size:10px;padding:1px 7px}
-  .ext-wrap{margin-top:-24px}
+  .ext-wrap{margin:-20px 0 -16px}
+  .center{padding:0 16px}
   .autos{grid-template-columns:1fr;gap:10px}
-  .auto-wrap{margin-top:0}
+  .auto-wrap{margin:0}
   .auto-card{padding:10px;gap:8px}
   .auto-card .ava{--s:44px}
   .gline.dim{display:none}
@@ -305,7 +308,8 @@ body[data-density="compact"] header{margin-bottom:6px;gap:6px}
 body[data-density="compact"] .brand .eyebrow{display:none}
 body[data-density="compact"] .brand .title{font-size:13px}
 body[data-density="compact"] .stage{gap:8px}
-body[data-density="compact"] .left{gap:6px}
+body[data-density="compact"] .left{gap:6px;margin-bottom:0}
+@container (max-width:700px){body[data-density="compact"] .left{margin-bottom:4px}}
 body[data-density="compact"] .card{padding:7px 10px;border-radius:12px}
 /* 5時間枠: ドーナツ（左）＋ 凡例（右上）＋ リセットと1週間（右下）の3段 */
 body[data-density="compact"] #usage{display:grid;grid-template-columns:54px 1fr auto;column-gap:10px;row-gap:3px;align-items:center}
@@ -350,14 +354,14 @@ body[data-density="compact"] #back{padding:3px 10px;display:flex;align-items:cen
 body[data-density="compact"] #back .label{display:none}
 body[data-density="compact"] #back .task{margin:0;font-size:12px}
 /* 外部 / Automation の見出し */
-body[data-density="compact"] .ext-wrap{gap:3px;margin-top:-16px}
+body[data-density="compact"] .ext-wrap{gap:3px;margin:-12px 0 -10px}
 body[data-density="compact"] .ext-wrap .label{display:none}
 body[data-density="compact"] .ext-card:not(.mini){min-height:0;padding:6px 10px}
-body[data-density="compact"] .ext-card .ava{--s:40px}
+body[data-density="compact"] .ext-card .ava{--s:38px}
 body[data-density="compact"] .ext-card.mini{padding:2px 10px 2px 3px}
 body[data-density="compact"] .ext-card.mini .ava{--s:24px}
 /* ログ */
-body[data-density="compact"] .panel{margin-top:2px;border-radius:12px}
+body[data-density="compact"] .panel{margin-top:8px;border-radius:12px}
 body[data-density="compact"] .panel-h{padding:5px 10px}
 body[data-density="compact"] #log{height:70px;padding:2px 4px}
 body[data-density="compact"] #log li{padding:2px 8px}
@@ -368,7 +372,7 @@ body[data-density="min"] .wrap{padding:6px 6px 8px}
 body[data-density="min"] header{margin-bottom:4px}
 body[data-density="min"] .brand{display:none}
 body[data-density="min"] .stage{gap:6px}
-body[data-density="min"] .left{gap:4px}
+body[data-density="min"] .left{gap:4px;margin-bottom:0}
 body[data-density="min"] .card{padding:5px 8px;border-radius:10px}
 body[data-density="min"] #usage{display:grid;grid-template-columns:40px 1fr auto;column-gap:8px;row-gap:1px;align-items:center}
 body[data-density="min"] #usage .row{grid-column:2 / 4;grid-row:1}
@@ -397,10 +401,10 @@ body[data-density="min"] .ring{width:36px;height:36px}
 body[data-density="min"] .ring .ava{--s:26px}
 body[data-density="min"] .sub .nm{font-size:10.5px}
 body[data-density="min"] #back{display:none}
-body[data-density="min"] .ext-wrap{gap:2px;margin-top:-12px}
+body[data-density="min"] .ext-wrap{gap:2px;margin:-8px 0 -6px}
 body[data-density="min"] .ext-wrap .label{display:none}
 body[data-density="min"] .ext-card:not(.mini){min-height:0;padding:3px 8px}
-body[data-density="min"] .ext-card .ava{--s:30px}
+body[data-density="min"] .ext-card .ava{--s:28px}
 body[data-density="min"] .ext-card.mini{padding:2px 10px 2px 3px}
 body[data-density="min"] .ext-card.mini .ava{--s:22px}
 body[data-density="min"] .ext-card .desc{display:none}
@@ -409,3 +413,40 @@ body[data-density="min"] .panel-h{display:none}
 body[data-density="min"] #log{height:52px;padding:2px}
 body[data-density="min"] #log li{padding:1px 6px}
 body[data-density="min"] .statusbar{display:none}
+
+/* Automation は ext-wrap と同じクラスを持つので、外部用の負の余白を打ち消す（ログに重ならないように） */
+body .ext-wrap.auto-wrap,body[data-density] .ext-wrap.auto-wrap{margin:0}
+
+/* 節約カード: 使っていない時は小さなチップ、節約が出たら見出し1行、タップで内訳 */
+.save{padding:0;overflow:hidden}
+.save-h{all:unset;box-sizing:border-box;display:flex;align-items:baseline;gap:8px;width:100%;padding:9px 12px;cursor:pointer}
+.save-h:focus-visible{outline:1px solid var(--ok);outline-offset:-2px}
+.save-h b{font:600 18px var(--mono);letter-spacing:-.02em;color:var(--ok)}
+.save-h b.neg{color:var(--warn)}
+.save-sub{flex:1;min-width:0;font:11px var(--mono);color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.save .caret{flex:none;align-self:center;width:6px;height:6px;border-right:1.5px solid var(--mute);border-bottom:1.5px solid var(--mute);transform:rotate(45deg);transition:transform .2s}
+.save.open .caret{transform:rotate(-135deg)}
+.save-body{display:none;padding:8px 12px 10px;border-top:1px solid var(--bd)}
+.save.open:not(.quiet) .save-body{display:block}
+.save-row{display:flex;align-items:baseline;gap:8px;font-size:12px;color:var(--sub)}
+.save-row span:first-child{flex:1}
+.save-row b{font:600 12.5px var(--mono);color:var(--text)}
+.save-row span:last-child{width:3.2em;text-align:right;font:11px var(--mono);color:var(--mute)}
+.save-parts{list-style:none;margin:8px 0 6px;padding:6px 0 0;border-top:1px dashed var(--bd);display:flex;flex-direction:column;gap:2px}
+.save-parts:empty{display:none}
+.save-parts li{display:flex;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--sub)}
+.save-parts b{font:600 11.5px var(--mono);color:var(--ok)}
+.save-parts b.neg{color:var(--warn)}
+.save-body .note{font-size:10.5px}
+.save.quiet{width:max-content;max-width:100%;border-radius:999px;opacity:.65}
+.save.quiet .save-h{padding:3px 12px;cursor:default;gap:6px}
+.save.quiet .save-h b{font-size:12px;color:var(--mute)}
+.save.quiet .save-sub,.save.quiet .caret{display:none}
+body[data-density="compact"] .save-body,body[data-density="min"] .save-body{display:none!important}
+body[data-density="compact"] .save-h{padding:5px 10px}
+body[data-density="compact"] .save-h b,body[data-density="min"] .save-h b{font-size:14px}
+body[data-density="min"] .save-h{padding:3px 8px}
+body[data-density="min"] .save .caret{display:none}
+
+/* 表示密度の自動判定で、測るために密度を切り替える間だけ、動き（トランジション）を止める */
+body.fitting *,body.fitting *::before,body.fitting *::after{transition:none!important}

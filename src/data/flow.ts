@@ -1,5 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
+import type { Tok, UsageRow } from "./savings";
 
 /**
  * Flow パネル用のデータ層。今のセッションで「誰が何をしているか」を会話ログから追う。
@@ -175,6 +176,8 @@ export class SessionState {
   lastTool: string | null = null;
   toolCalls = 0;
   ctxTokens = 0;
+  /** メイン（サブエージェントを除く）が使ったトークン。モデル名 → 種別ごとの合計 */
+  usage = new Map<string, { in: number; out: number; cacheRead: number; cacheWrite: number }>();
   title = "";
   /** モデル → 直近のリクエストの effort（タイトル生成など別モデルの要求も混ざるので、モデルごとに持つ） */
   efforts = new Map<string, string>();
@@ -288,6 +291,15 @@ export class SessionState {
       if (u) {
         const ctx = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
         if (ctx > 0) this.ctxTokens = ctx;
+        // メインの消費をモデル別に積む（節約カードの計算用）。advisor の分は usage 直下に入らないので二重にならない
+        if (m.model && m.model !== "<synthetic>") {
+          const cur = this.usage.get(m.model) || { in: 0, out: 0, cacheRead: 0, cacheWrite: 0 };
+          cur.in += u.input_tokens || 0;
+          cur.out += u.output_tokens || 0;
+          cur.cacheRead += u.cache_read_input_tokens || 0;
+          cur.cacheWrite += u.cache_creation_input_tokens || 0;
+          this.usage.set(m.model, cur);
+        }
         // advisor の分は usage 直下に入らず、iterations[] に type:"advisor_message" で入る
         const iters = (u.iterations || [])
           .filter((it) => it.type === "advisor_message")
@@ -705,7 +717,7 @@ export function pickSessionFile(projectsDir: string, workspaceDirs: string[], no
  */
 export class ModelWindow {
   private readers = new Map<string, TailReader>();
-  private entries: Array<{ t: number; fam: Family; tok: number }> = [];
+  private entries: Array<{ t: number; fam: Family; tok: number; model: string; u: Tok; adv: boolean }> = [];
   private seen = new Map<string, number>();
 
   scan(projectsDir: string, sinceMs: number) {
@@ -741,10 +753,37 @@ export class ModelWindow {
     const eff = (x: { input_tokens?: number; output_tokens?: number; cache_creation_input_tokens?: number }) =>
       (x.input_tokens || 0) + (x.output_tokens || 0) + (x.cache_creation_input_tokens || 0);
     const main = eff(u);
-    if (main > 0 && o.message?.model !== "<synthetic>") this.entries.push({ t, fam: familyOf(o.message?.model), tok: main });
-    for (const it of u.iterations || []) {
-      if (it.type === "advisor_message") this.entries.push({ t, fam: familyOf(it.model), tok: eff(it) });
+    const mModel = o.message?.model || "";
+    if ((main > 0 || (u.cache_read_input_tokens || 0) > 0) && mModel !== "<synthetic>") {
+      const full = { in: u.input_tokens || 0, out: u.output_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0 };
+      this.entries.push({ t, fam: familyOf(mModel), tok: main, model: mModel, u: full, adv: false });
     }
+    for (const it of u.iterations || []) {
+      if (it.type === "advisor_message") {
+        const full = { in: it.input_tokens || 0, out: it.output_tokens || 0, cacheRead: 0, cacheWrite: it.cache_creation_input_tokens || 0 };
+        this.entries.push({ t, fam: familyOf(it.model), tok: eff(it), model: it.model || "", u: full, adv: true });
+      }
+    }
+  }
+
+  /**
+   * 節約カード用。窓の中の消費を、モデルと種別（相談役か）でまとめて返す。
+   * 注意: opus-advisor サブエージェントの分は、ログ上ふつうのサブエージェントと区別できないので相談役扱いにならない
+   * （節約が実際よりわずかに多く出る）。セッション単位の集計では区別している。
+   */
+  usageRows(): UsageRow[] {
+    const m = new Map<string, UsageRow>();
+    for (const e of this.entries) {
+      if (!e.model) continue;
+      const k = e.model + (e.adv ? "|a" : "");
+      const cur = m.get(k) || { model: e.model, tok: { in: 0, out: 0, cacheRead: 0, cacheWrite: 0 }, advisor: e.adv };
+      cur.tok.in += e.u.in;
+      cur.tok.out += e.u.out;
+      cur.tok.cacheRead += e.u.cacheRead;
+      cur.tok.cacheWrite += e.u.cacheWrite;
+      m.set(k, cur);
+    }
+    return [...m.values()];
   }
 
   totals(): Record<Family, number> {

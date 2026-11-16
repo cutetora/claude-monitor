@@ -185,7 +185,7 @@ test("JSON として読めない設定は例外にして書き込まない", () 
   assert.throws(() => writeAdvisorModel("[]", "opus"));
 });
 
-import { readEffort, setEffort } from "../src/data/advisoragent.ts";
+import { readEffort, setEffort, readModel, setModel } from "../src/data/advisoragent.ts";
 import { splitConsult, CONSULT_AGENT } from "../src/data/flow.ts";
 
 test("相談役の effort は frontmatter の1行だけを書き換え、本文は変えない", () => {
@@ -202,6 +202,23 @@ test("effort が無い frontmatter には model の次の行へ足す", () => {
   const out = setEffort(raw, "low");
   assert.equal(out, "---\nname: x\nmodel: opus\neffort: low\ntools: Read\n---\n本文\n");
   assert.equal(readEffort("本文だけ"), null);
+});
+
+test("相談役の model は frontmatter の1行だけを書き換え、本文・effort は変えない", () => {
+  const raw = "---\r\nname: opus-advisor\r\nmodel: opus\r\neffort: xhigh\r\ntools: Read\r\n---\r\n\r\n本文 model: sonnet\r\n";
+  assert.equal(readModel(raw), "opus");
+  const out = setModel(raw, "fable");
+  assert.equal(readModel(out), "fable");
+  assert.equal(out, raw.replace("model: opus", "model: fable"));
+  assert.equal(readEffort(out), "xhigh");
+  assert.throws(() => setModel(raw, "gpt" as never));
+});
+
+test("model がフルIDでも読め、行が無ければ name の次へ足す", () => {
+  assert.equal(readModel("---\nname: x\nmodel: claude-opus-5-5\n---\n"), "claude-opus-5-5");
+  assert.equal(readModel("本文だけ"), null);
+  assert.equal(setModel("---\nname: x\ntools: Read\n---\n本文\n", "opus"), "---\nname: x\nmodel: opus\ntools: Read\n---\n本文\n");
+  assert.equal(setModel("﻿---\nname: x\nmodel: claude-opus-5-5\n---\n", "fable"), "﻿---\nname: x\nmodel: fable\n---\n");
 });
 
 test("相談役のエージェントはサブの枠から分ける", () => {

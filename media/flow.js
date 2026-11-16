@@ -44,6 +44,17 @@
         </div>
         <div class="note" id="usageNote">内訳はログからの推定</div>
       </section>
+      <section class="card save quiet" id="saveCard">
+        <button type="button" class="save-h" id="saveBtn" aria-expanded="false" title="全部を基準のモデルでやった場合との差（目安）">
+          <span class="label">節約</span><b id="saveMain">—</b><span class="save-sub" id="saveSub"></span><i class="caret"></i>
+        </button>
+        <div class="save-body">
+          <div class="save-row"><span>直近5時間</span><b id="saveW">—</b><span id="saveWp"></span></div>
+          <div class="save-row"><span>このセッション</span><b id="saveS">—</b><span id="saveSp"></span></div>
+          <ul class="save-parts" id="saveParts"></ul>
+          <div class="note" id="saveNote"></div>
+        </div>
+      </section>
       <div class="card auto-card" id="schedCard">
         <div class="ava bust" id="avaSched"></div>
         <div class="eb">
@@ -69,6 +80,10 @@
         <div class="effort" id="effort" role="group" aria-label="相談役の深さ">
           <span class="label">深さ</span>
           <div class="segb">${["low", "medium", "high", "xhigh", "max"].map((l) => `<button type="button" data-lv="${l}">${l}</button>`).join("")}</div>
+        </div>
+        <div class="effort" id="cmodel" role="group" aria-label="相談役のモデル">
+          <span class="label">モデル</span>
+          <div class="segb">${[["opus", "Opus"], ["fable", "Fable"]].map(([k, l]) => `<button type="button" data-md="${k}">${l}</button>`).join("")}</div>
         </div>
         <div class="metrics">
           <div class="metric"><b id="consCalls">0</b><span>相談</span></div>
@@ -103,6 +118,12 @@
         </div>
       </div>
       <div class="subs-wrap"><span class="more" id="more"></span><div class="subs" id="subs"></div></div>
+      <div class="ext-wrap"><span class="label">External</span>
+        <div class="ext">
+          <div class="card ext-card idle" id="extUnity"><div class="ava bust"></div><div class="eb"><div class="nm">Unity</div><div class="desc"> </div><span class="pill">idle</span></div></div>
+          <div class="card ext-card idle" id="extCodex"><div class="ava bust"></div><div class="eb"><div class="nm">Codex</div><div class="desc"> </div><span class="pill">idle</span></div></div>
+        </div>
+      </div>
       <div class="card" id="back"><span class="label">Return</span><div class="task" id="backTxt">—</div></div>
       <div class="ext-wrap auto-wrap"><span class="label">Automation</span>
         <div class="autos">
@@ -116,12 +137,6 @@
               <div class="note" id="gitFlash"></div>
             </div>
           </div>
-        </div>
-      </div>
-      <div class="ext-wrap"><span class="label">External</span>
-        <div class="ext">
-          <div class="card ext-card idle" id="extUnity"><div class="ava bust"></div><div class="eb"><div class="nm">Unity</div><div class="desc"> </div><span class="pill">idle</span></div></div>
-          <div class="card ext-card idle" id="extCodex"><div class="ava bust"></div><div class="eb"><div class="nm">Codex</div><div class="desc"> </div><span class="pill">idle</span></div></div>
         </div>
       </div>
     </div>
@@ -138,16 +153,23 @@
 
   // ===== 見た目の設定（タブ・簡略・密度）。webview の state に覚えておく =====
   const saved = (() => { try { return vscode.getState() || {}; } catch { return {}; } })();
-  const ui = { tab: saved.tab === "advisor" ? "advisor" : "consult", compact: !!saved.compact, dens: ["auto", "std", "compact", "min"].includes(saved.dens) ? saved.dens : "auto" };
+  const ui = { tab: saved.tab === "advisor" ? "advisor" : "consult", compact: !!saved.compact, saveOpen: !!saved.saveOpen, dens: ["auto", "std", "compact", "min"].includes(saved.dens) ? saved.dens : "auto" };
   const saveUi = () => { try { vscode.setState({ ...(vscode.getState() || {}), ...ui }); } catch { /* 覚えられなくても動く */ } };
   // 自動: 標準 → 簡略 → 最小の順に、実際に描いて高さを測り、画面に収まる最初のものを選ぶ（どれも収まらなければ最小）
   function fitDensity() {
     const H = window.innerHeight;
-    for (const d of ["std", "compact", "min"]) {
-      document.body.dataset.density = d;
-      if (document.querySelector(".wrap").getBoundingClientRect().height <= H) return d;
+    // 測るために密度を順に切り替えるので、その間は CSS のトランジションを止める。
+    // 止めないと、作りたてのボタンなどが「標準→簡略」の大きさへ縮む動きが2秒ごとに見えて、画面がビクッと揺れる
+    document.body.classList.add("fitting");
+    try {
+      for (const d of ["std", "compact", "min"]) {
+        document.body.dataset.density = d;
+        if (document.querySelector(".wrap").getBoundingClientRect().height <= H) return d;
+      }
+      return "min";
+    } finally {
+      document.body.classList.remove("fitting");
     }
-    return "min";
   }
   let lastFit = 0;
   function applyUi() {
@@ -156,11 +178,14 @@
     $("advisor").classList.toggle("show", ui.tab === "advisor");
     $("opus").classList.toggle("compact", ui.compact);
     $("opusCompact").setAttribute("aria-pressed", String(ui.compact));
+    $("saveCard").classList.toggle("open", ui.saveOpen);
+    $("saveBtn").setAttribute("aria-expanded", String(ui.saveOpen));
     document.body.dataset.density = ui.dens === "auto" ? fitDensity() : ui.dens;
     document.querySelectorAll("#dens [data-d]").forEach((b) => b.classList.toggle("on", b.dataset.d === ui.dens));
     requestAnimationFrame(drawWires);
   }
   document.querySelectorAll("#opus .tabs [data-tab]").forEach((b) => b.addEventListener("click", () => { ui.tab = b.dataset.tab; saveUi(); applyUi(); }));
+  $("saveBtn").addEventListener("click", () => { if ($("saveCard").classList.contains("quiet")) return; ui.saveOpen = !ui.saveOpen; saveUi(); applyUi(); });
   $("opusCompact").addEventListener("click", () => { ui.compact = !ui.compact; saveUi(); applyUi(); });
   document.querySelectorAll("#dens [data-d]").forEach((b) => b.addEventListener("click", () => { ui.dens = b.dataset.d; saveUi(); applyUi(); }));
   window.addEventListener("resize", () => { if (ui.dens === "auto") applyUi(); });
@@ -210,51 +235,84 @@
     return { x: r.left - s.left, y: r.top - s.top, w: r.width, h: r.height };
   }
   function drawWires() {
-    svg.innerHTML = `<defs><filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
+    svg.innerHTML = `<defs><filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter><marker id="arr" viewBox="0 0 6 6" refX="3" refY="3" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0.5 L5.5,3 L0,5.5 z" fill="${COL.opus}"/></marker></defs>`;
     paths = {};
-    const add = (id, d, color, dashed) => {
+    // opts.link: 往復の線（メイン⇄相談役）。実線・太め・両端に矢印、流れる点は付けない（向きを持たない）
+    const add = (id, d, color, dashed, opts = {}) => {
       const base = document.createElementNS(NS, "path");
+      const w = opts.link ? 1.8 : 1.25, o = opts.link ? 0.6 : dashed ? 0.35 : 0.22;
       base.setAttribute("d", d); base.setAttribute("fill", "none"); base.setAttribute("stroke", color);
-      base.setAttribute("stroke-width", 1.25); base.setAttribute("stroke-opacity", dashed ? 0.35 : 0.22);
-      if (dashed) base.setAttribute("stroke-dasharray", "2 6");
+      base.setAttribute("stroke-width", w); base.setAttribute("stroke-opacity", o);
+      base.dataset.w = w; base.dataset.o = o;
+      if (dashed && !opts.link) base.setAttribute("stroke-dasharray", "2 6");
+      if (opts.link && opts.arrows) { base.setAttribute("marker-start", "url(#arr)"); base.setAttribute("marker-end", "url(#arr)"); }
       svg.appendChild(base);
+      paths[id] = base;
+      if (opts.label) {
+        const t = document.createElementNS(NS, "text");
+        t.setAttribute("x", opts.label.x); t.setAttribute("y", opts.label.y); t.setAttribute("text-anchor", opts.label.anchor || "middle");
+        t.setAttribute("fill", color); t.setAttribute("fill-opacity", 0.85); t.setAttribute("font-size", 9.5);
+        t.setAttribute("font-family", "ui-monospace,Consolas,monospace"); t.textContent = opts.label.text;
+        svg.appendChild(t);
+      }
+      if (opts.link) return;
       const flow = document.createElementNS(NS, "path");
       flow.setAttribute("d", d); flow.setAttribute("fill", "none"); flow.setAttribute("stroke", color);
       flow.setAttribute("stroke-width", 1.25); flow.setAttribute("stroke-opacity", 0.5);
       flow.setAttribute("stroke-dasharray", "1 23"); flow.style.animation = "flow 1.6s linear infinite";
       svg.appendChild(flow);
-      paths[id] = base;
     };
     const m = rel($("main")), b = rel($("back")), a = rel($("opus")), cs = a;
     const narrow = $("stage").clientWidth < 640;
     const mx = m.x + m.w / 2, my = m.y + m.h, bx = b.x + b.w / 2, k = narrow ? 22 : 34;
+    const subsR = rel($("subs"));
+    const backShown = $("back").offsetParent !== null;
+    // 戻りの線: 各サブの真下へ下ろし、サブの列のすぐ下の横線で中央に集め、中央の細い通路を通って「戻り」へ入る。
+    // 外部の箱は左右に分けてあるので、中央の通路には何も置かれない（カードと線が重ならない）
+    const busY = subsR.y + subsR.h + 10;
+    const rr = 7;
     slots.forEach((s, i) => {
       const r = rel(s.el), sx = r.x + r.w / 2;
       add("down" + i, `M${mx},${my} C${mx},${my + k} ${sx},${r.y - k} ${sx},${r.y}`, COL.haiku);
-      // 最小表示では「戻り」のカードを隠す。位置が取れないので、戻りの線も引かない
-      if ($("back").offsetParent !== null) add("up" + i, `M${sx},${r.y + r.h} C${sx},${r.y + r.h + k} ${bx},${b.y - k} ${bx},${b.y}`, COL.ok);
+      if (!backShown) return; // 最小表示では「戻り」のカードを隠す。位置が取れないので、戻りの線も引かない
+      const y0 = r.y + r.h, dir = sx < bx - 1 ? 1 : sx > bx + 1 ? -1 : 0;
+      const d = dir === 0
+        ? `M${sx},${y0} L${sx},${b.y}`
+        : `M${sx},${y0} L${sx},${busY - rr} Q${sx},${busY} ${sx + dir * rr},${busY} L${bx - dir * rr},${busY} Q${bx},${busY} ${bx},${busY + rr} L${bx},${b.y}`;
+      add("up" + i, d, COL.ok);
     });
-    // 外部の箱へは、サブや戻りのカードを避けて左右の余白を通す（Unity は左、Codex は右）
+    // 外部の箱へは、サブの列の左右の余白（センターの内側の余白）を通って降りる（Unity は左、Codex は右）
     const ctr = rel(document.querySelector(".center"));
+    const padL = parseFloat(getComputedStyle(document.querySelector(".center")).paddingLeft) || 0;
     const ey = m.y + m.h * 0.7;
     const eu = $("extUnity"), ec = $("extCodex");
     if (!eu.classList.contains("mini")) {
-      const u = rel(eu), gx = Math.max(3, ctr.x - (narrow ? 6 : 14)), uy = u.y + u.h / 2;
-      add("ext-unity", `M${m.x},${ey} C${gx},${ey} ${gx},${ey} ${gx},${ey + 24} L${gx},${uy - 20} C${gx},${uy} ${gx},${uy} ${u.x},${uy}`, COL.unity, true);
+      const u = rel(eu), gx = ctr.x + padL / 2, uy = u.y + u.h / 2;
+      add("ext-unity", `M${m.x},${ey} L${gx + rr},${ey} Q${gx},${ey} ${gx},${ey + rr} L${gx},${uy - rr} Q${gx},${uy} ${gx + rr},${uy} L${u.x},${uy}`, COL.unity, true);
     }
     if (!ec.classList.contains("mini")) {
-      const c2 = rel(ec), W = $("stage").clientWidth, gx = Math.min(W - 3, ctr.x + ctr.w + (narrow ? 6 : 14)), cy2 = c2.y + c2.h / 2;
-      add("ext-codex", `M${m.x + m.w},${ey} C${gx},${ey} ${gx},${ey} ${gx},${ey + 24} L${gx},${cy2 - 20} C${gx},${cy2} ${gx},${cy2} ${c2.x + c2.w},${cy2}`, COL.codex, true);
+      const c2 = rel(ec), gx = ctr.x + ctr.w - padL / 2, cy2 = c2.y + c2.h / 2;
+      add("ext-codex", `M${m.x + m.w},${ey} L${gx - rr},${ey} Q${gx},${ey} ${gx},${ey + rr} L${gx},${cy2 - rr} Q${gx},${cy2} ${gx - rr},${cy2} L${c2.x + c2.w},${cy2}`, COL.codex, true);
     }
-    if (narrow) add("adv", `M${a.x + a.w / 2},${a.y + a.h} C${a.x + a.w / 2},${a.y + a.h + 14} ${mx},${m.y - 14} ${mx},${m.y}`, COL.opus, true);
-    else {
-      const ay = m.y + m.h / 2;
-      add("adv", `M${a.x + a.w},${a.y + 34} C${a.x + a.w + 40},${a.y + 34} ${m.x - 40},${ay} ${m.x},${ay}`, COL.opus, true);
-      const cy = m.y + m.h - 14;
-      add("cons", `M${cs.x + cs.w},${cs.y + 56} C${cs.x + cs.w + 40},${cs.y + 56} ${m.x - 40},${cy} ${m.x},${cy}`, COL.opus, true);
+    // メイン⇄相談役の線。狭い時は上下に並ぶ（線は短い）ので1本、広い時は左の列から「相談役」「advisor」の2本を折れ線で引く。
+    // 折れ線の通り道は左の列とセンターの間の余白。2本が交差しないよう、上から出る線を内側の通り道・上の高さへ入れる
+    if (narrow) {
+      const x0 = a.x + a.w / 2, y0 = a.y + a.h, gap = m.y - y0;
+      const tall = gap >= 12; // 簡略表示では間が狭いので、矢印とラベルは付けない
+      add("adv", `M${x0},${y0} C${x0},${y0 + gap * 0.4} ${mx},${m.y - gap * 0.4} ${mx},${m.y}`, COL.opus, true, { link: true, arrows: tall, label: gap >= 16 ? { x: mx + 8, y: y0 + gap / 2 + 3, anchor: "start", text: "相談" } : null });
+      paths.cons = paths.adv;
+    } else {
+      const lane = a.x + a.w + Math.max(12, (m.x - (a.x + a.w)) * 0.18); // 左の列のすぐ右の余白（センターの Unity の線より左）
+      const elbow = (id, sy, lx, ty, text) => {
+        const dirY = ty < sy ? -1 : 1, r2 = Math.min(rr, Math.abs(ty - sy) / 2);
+        add(id, `M${a.x + a.w},${sy} L${lx - r2},${sy} Q${lx},${sy} ${lx},${sy + dirY * r2} L${lx},${ty - dirY * r2} Q${lx},${ty} ${lx + r2},${ty} L${m.x},${ty}`, COL.opus, true, { link: true, arrows: true, label: { x: m.x - 8, y: ty - 4, anchor: "end", text } });
+      };
+      elbow("adv", a.y + 34, lane - 5, m.y + m.h * 0.28, "advisor");
+      elbow("cons", a.y + 56, lane + 5, m.y + m.h * 0.5, "相談役");
     }
   }
-  function pulse(id, color, dur = 950) {
+  // rev=true は逆向き（メイン→相談役）。相談役を呼んだ時は逆向き、助言が返った時は順向き（相談役→メイン）で光らせる
+  function pulse(id, color, dur = 950, rev = false) {
     const p0 = paths[id];
     if (!p0) return;
     const n = 7;
@@ -272,15 +330,16 @@
       const k = Math.min(1, (now - start) / dur), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
       p.setAttribute("stroke-opacity", 0.75); p.setAttribute("stroke-width", 2);
       dots.forEach((c, j) => {
-        const pt = p.getPointAtLength(Math.max(0, e - j * 0.018) * L);
+        const f = Math.max(0, e - j * 0.018);
+        const pt = p.getPointAtLength((rev ? 1 - f : f) * L);
         c.setAttribute("cx", pt.x); c.setAttribute("cy", pt.y);
         if (!c.isConnected) svg.appendChild(c);
       });
       if (k < 1) requestAnimationFrame(step);
       else {
         dots.forEach((c) => c.remove());
-        p.setAttribute("stroke-opacity", p.getAttribute("stroke-dasharray") ? 0.35 : 0.22);
-        p.setAttribute("stroke-width", 1.25);
+        p.setAttribute("stroke-opacity", p.dataset.o || 0.22);
+        p.setAttribute("stroke-width", p.dataset.w || 1.25);
       }
     })(start);
   }
@@ -440,10 +499,12 @@
 
     // --- 5時間枠 ---
     renderUsage(snap.window, now);
+    renderSave(snap.savings);
 
     // --- ログ ---
     const log = $("log");
-    const evs = (snap.events || []).slice(-6);
+    // 新しいものを上に出す（events は古い順で届く）
+    const evs = (snap.events || []).slice(-6).reverse();
     const lsig = evs.map((e) => e.id).join(",");
     if (log.dataset.sig !== lsig) {
       const prev = new Set((log.dataset.sig || "").split(","));
@@ -488,8 +549,9 @@
     const st = run ? "think" : justFail ? "fail" : justDone ? "done" : "idle";
     $("consult").classList.toggle("active", !!run);
     $("consult").classList.toggle("off", !c.exists);
-    setChip($("consChip"), "opus", "Opus · 相談役");
-    setAva($("avaCons"), "opus", st);
+    const cf = famOf(c.model) === "other" ? "opus" : famOf(c.model); // model が書かれていない・読めない時は Opus 扱い（既定の表示）
+    setChip($("consChip"), cf, cf[0].toUpperCase() + cf.slice(1) + " · 相談役");
+    setAva($("avaCons"), cf, st);
     $("consState").textContent = !c.exists ? "定義ファイルなし" : run ? "考え中… " + dur(now - (run.startedAt || now)) + (run.effort ? " · " + run.effort : "") : "STANDBY" + (last && last.effort ? " · 前回 " + last.effort : "");
     $("consState").classList.toggle("busy", !!run);
     $("consCalls").textContent = c.count;
@@ -497,6 +559,10 @@
     $("consCost").textContent = c.totalCost == null ? "—" : "$" + c.totalCost.toFixed(2);
     document.querySelectorAll("#effort button").forEach((b) => {
       b.classList.toggle("on", b.dataset.lv === c.effort);
+      b.disabled = !c.exists;
+    });
+    document.querySelectorAll("#cmodel button").forEach((b) => {
+      b.classList.toggle("on", b.dataset.md === cf && !!c.model);
       b.disabled = !c.exists;
     });
     const ul = $("consList");
@@ -509,7 +575,7 @@
         return `<li><span>${hhmmss(i.startedAt || i.lastAt).slice(0, 5)} ${mark}</span><span>${i.effort || "—"} · <b>${kTok(tk)}</b></span><span>${i.costUsd == null ? "" : "$" + i.costUsd.toFixed(2)}</span></li>`;
       }).join("");
     }
-    $("consNote").textContent = !c.exists ? "~/.claude/agents/opus-advisor.md を作ると使える" : "深さは次に呼ばれる相談役から効く";
+    $("consNote").textContent = !c.exists ? "~/.claude/agents/opus-advisor.md を作ると使える" : "深さ・モデルは次に呼ばれる相談役から効く";
   }
 
   // ===== Automation（Git カードと定期実施カード）=====
@@ -548,15 +614,14 @@
     let st = "idle", label = sc.enabled ? "監視中" : "停止中", line = "", line2 = "";
     const trig = [sc.afterReset ? sc.thresholdPct + "% 超で提案・リセット後に再開" : "", sc.daily ? "毎日 " + sc.daily : "", sc.everyHours ? sc.everyHours + "時間おき" : ""].filter(Boolean).join(" ／ ");
     line = sc.enabled ? trig || "契機の設定なし" : "「定期実施を開始」で契機を選びます";
-    const btns = $("schedBtns");
-    btns.replaceChildren();
+    const bt = []; // ボタンの仕様 [表示, type, id, 追加クラス]。下で、変わった時だけ作り直す
     if (live) {
       const how = live.mode === "resume" ? "会話を再開" : "続きメモから新規";
       if (live.status === "proposed") {
         st = "ask"; label = "承認待ち";
         line = fmtTime(live.runAt) + " に実施（" + how + "）";
         line2 = live.reason;
-        btns.append(button("承認する", "schedApprove", live.id, "go"), button("見送り", "schedDecline", live.id));
+        bt.push(["承認する", "schedApprove", live.id, "go"], ["見送り", "schedDecline", live.id]);
       } else if (live.status === "approved" && live.kind === "limit-resume") {
         st = "wait"; label = "リセット待ち";
         line = fmtTime(live.runAt) + " に実施（あと " + dur(live.runAt - now) + "）";
@@ -569,11 +634,11 @@
         st = "ask"; label = "確認待ち";
         line = "実行の結果に、承認が要る操作がありました";
         line2 = (live.result && live.result.text || "").slice(0, 120);
-        btns.append(button("確認済み", "schedAck", live.id));
+        bt.push(["確認済み", "schedAck", live.id]);
       }
     }
     const last = (sc.recent || [])[0];
-    if (!live && last && last.status === "failed") { st = "fail"; label = "失敗"; line = "直近の実行が失敗しました"; btns.append(button("確認済み", "schedAck", last.id)); }
+    if (!live && last && last.status === "failed") { st = "fail"; label = "失敗"; line = "直近の実行が失敗しました"; bt.push(["確認済み", "schedAck", last.id]); }
     if (!live && last && last.status === "done" && now - last.runAt < 20 * 60000) { st = "done"; label = "完了"; }
     setChip($("schedChip"), "sched", "定期実施");
     setAva($("avaSched"), "sched", sc.flash && !sc.flash.ok ? "fail" : st);
@@ -584,9 +649,14 @@
     $("schedLine").textContent = line;
     $("schedLine2").textContent = line2;
     $("schedLine2").title = line2;
-    const start = button(sc.enabled ? "設定し直す…" : "定期実施を開始", "schedStart", "", sc.enabled ? "" : "go");
-    btns.append(start);
-    if (sc.enabled) btns.append(button("停止", "schedStop", "", "stop"));
+    bt.push([sc.enabled ? "設定し直す…" : "定期実施を開始", "schedStart", "", sc.enabled ? "" : "go"]);
+    if (sc.enabled) bt.push(["停止", "schedStop", "", "stop"]);
+    // render は毎秒走る。ボタンを毎回作り直すと、押している最中に差し替わってクリックが失われ、hover も点滅する
+    const btns = $("schedBtns"), bsig = JSON.stringify(bt);
+    if (btns.dataset.sig !== bsig) {
+      btns.dataset.sig = bsig;
+      btns.replaceChildren(...bt.map((a) => button(...a)));
+    }
     $("schedFlash").textContent = sc.flash ? sc.flash.text : "";
     $("schedFlash").className = "note" + (sc.flash ? (sc.flash.ok ? " okc" : " ngc") : "");
   }
@@ -602,7 +672,7 @@
       const err = u.lastError && u.pending === 0 && since < 90000;
       const active = !err && (u.pending > 0 || since < grace);
       const st = err ? "fail" : active ? "run" : since < grace + 20000 ? "done" : "idle";
-      const pill = err ? "✕ error · " + u.lastTool : active ? "🔧" + u.calls + " · " + u.lastTool : "🔧" + u.calls + " 回";
+      const pill = err ? "✕ error" : active ? "🔧" + u.calls + " · " + dur(now - u.lastAt) : "🔧" + u.calls + " 回";
       setExt($("extUnity"), "unity", st, "Unity", u.lastTool, err ? "ng" : active ? "run" : "", pill, active || err);
     }
     // Codex: ~/.codex のセッション。claudeMonitor.codexEnabled が必要
@@ -615,7 +685,7 @@
     if (!c.enabled) setExt($("extCodex"), "codex", "off", "Codex", "設定 codexEnabled が OFF", "", "off", false);
     else if (!it) setExt($("extCodex"), "codex", "off", "Codex", "直近2時間のセッションなし", "", "idle", false);
     else if (it.status === "running") {
-      setExt($("extCodex"), "codex", "run", "Codex", detail, "run", "🔧" + it.toolCalls + " · " + kTok(it.tokens) + " · " + dur(now - it.startedAt) + (run.length > 1 ? " +" + (run.length - 1) : ""), true);
+      setExt($("extCodex"), "codex", "run", "Codex", detail, "run", "🔧" + it.toolCalls + " · " + dur(now - it.startedAt) + (run.length > 1 ? " +" + (run.length - 1) : ""), true);
     } else if (it.status === "stalled") {
       setExt($("extCodex"), "codex", "idle", "Codex", detail, "warn", "⏸ 止まってる？", false);
     } else {
@@ -635,6 +705,53 @@
         }
       });
     }
+  }
+
+  // ===== 節約カード: 「全部 baseline のモデルでやっていたら」との差。実測ではなく目安 =====
+  const usdFmt = (v) => (v < 0 ? "−" : "") + "$" + Math.abs(v).toFixed(Math.abs(v) < 10 ? 2 : 1);
+  const PART_LABEL = { haiku: "Haiku に回した分", sonnet: "Sonnet で動かした分", opus: "Opus", fable: "Fable", other: "その他", advisor: "相談役の費用" };
+  function renderSave(sv) {
+    const card = $("saveCard");
+    const w = sv && sv.window, ss = sv && sv.session;
+    const moved = (x) => x && Math.abs(x.savedUsd) >= 0.005;
+    const live = moved(w) || moved(ss);
+    card.classList.toggle("quiet", !live);
+    if (!live) {
+      $("saveMain").textContent = "—";
+      $("saveSub").textContent = "";
+      return;
+    }
+    // 見出しは直近5時間（窓が取れなければセッション）
+    const head = moved(w) ? w : ss;
+    const m = $("saveMain");
+    m.textContent = usdFmt(head.savedUsd);
+    m.classList.toggle("neg", head.savedUsd < 0);
+    $("saveSub").textContent = (head === w ? "5h" : "今回") + " · " + Math.round(head.savedRatio * 100) + "%";
+    const line = (x, vEl, pEl) => {
+      vEl.textContent = x ? usdFmt(x.savedUsd) : "—";
+      pEl.textContent = x && x.baselineUsd > 0 ? Math.round(x.savedRatio * 100) + "%" : "";
+    };
+    line(w, $("saveW"), $("saveWp"));
+    line(ss, $("saveS"), $("saveSp"));
+    // 内訳は見出しと同じ範囲。節約になった順（相談役の費用はマイナスで最後に来る）
+    const ul = $("saveParts");
+    ul.textContent = "";
+    for (const p of head.parts) {
+      const v = p.baselineUsd - p.actualUsd; // 相談役の行は baseline が 0 なので、実費がマイナスで出る
+      if (Math.abs(v) < 0.005) continue;
+      const li = document.createElement("li");
+      const a = document.createElement("span");
+      a.textContent = PART_LABEL[p.family] || p.family;
+      const b = document.createElement("b");
+      b.textContent = usdFmt(v);
+      if (v < 0) b.className = "neg";
+      li.append(a, b);
+      ul.append(li);
+    }
+    const note = ["基準: " + modelLabel(sv.baseline) + " だけでやった場合との差。実測ではなく目安（枠換算）"];
+    if (sv.codexTokens > 0) note.push("Codex が引き受けた分: " + kTok(sv.codexTokens) + " tok（金額には入れていない）");
+    if (head.unpriced > 0) note.push("単価表に無いモデル " + head.unpriced + " 件は除外");
+    $("saveNote").textContent = note.join(" / ");
   }
 
   function wkLeft(ms) {
@@ -693,7 +810,8 @@
     for (const e of evs) {
       if (e.id <= lastEventId) continue;
       if (e.who === "opus-advisor") {
-        if (e.kind === "spawn" || e.kind === "subdone") pulse("cons", COL.opus);
+        if (e.kind === "spawn") pulse("cons", COL.opus, 950, true);
+        else if (e.kind === "subdone") pulse("cons", COL.opus);
         else if (e.kind === "subfail") pulse("cons", COL.ng);
         continue;
       }
@@ -715,6 +833,7 @@
     const af = famOf(snap.advisor.model) === "other" ? "opus" : famOf(snap.advisor.model);
     advTimers.splice(0).forEach(clearTimeout);
     setAva($("avaAdv"), af, "read");
+    pulse("adv", COL.opus, 900, true);
     advTimers.push(setTimeout(() => setAva($("avaAdv"), af, "think"), 1100));
     advTimers.push(setTimeout(() => { setAva($("avaAdv"), af, "done"); pulse("adv", COL.opus, 1100); }, 2200));
     advTimers.push(setTimeout(() => { advTimers.length = 0; render(); }, 5200));
@@ -734,6 +853,7 @@
   new ResizeObserver(drawWires).observe($("stage"));
   requestAnimationFrame(drawWires);
   document.querySelectorAll("#effort button").forEach((b) => b.addEventListener("click", () => vscode.postMessage({ type: "consultEffort", level: b.dataset.lv })));
+  document.querySelectorAll("#cmodel button").forEach((b) => b.addEventListener("click", () => vscode.postMessage({ type: "consultModel", model: b.dataset.md })));
   $("gitCommitBtn").addEventListener("click", () => vscode.postMessage({ type: "gitCommit" }));
   $("gitPushBtn").addEventListener("click", () => vscode.postMessage({ type: "gitPush" }));
   $("advBtn").addEventListener("click", () => vscode.postMessage({ type: "advisorToggle" }));
