@@ -263,7 +263,9 @@
       svg.appendChild(flow);
     };
     const m = rel($("main")), b = rel($("back")), a = rel($("opus")), cs = a;
-    const narrow = $("stage").clientWidth < 640;
+    // 狭い幅かは、CSS の実際の列数で決める（幅の数字で決めると、CSS の切り替え幅（コンテナ700px）とずれて、
+    // 1列に積まれているのに2列用の線を引いてしまう）
+    const narrow = getComputedStyle($("stage")).gridTemplateColumns.trim().split(/\s+/).length < 2;
     const mx = m.x + m.w / 2, my = m.y + m.h, bx = b.x + b.w / 2, k = narrow ? 22 : 34;
     const subsR = rel($("subs"));
     const backShown = $("back").offsetParent !== null;
@@ -305,7 +307,10 @@
       const lane = a.x + a.w + Math.max(12, (m.x - (a.x + a.w)) * 0.18); // 左の列のすぐ右の余白（センターの Unity の線より左）
       const elbow = (id, sy, lx, ty, text) => {
         const dirY = ty < sy ? -1 : 1, r2 = Math.min(rr, Math.abs(ty - sy) / 2);
-        add(id, `M${a.x + a.w},${sy} L${lx - r2},${sy} Q${lx},${sy} ${lx},${sy + dirY * r2} L${lx},${ty - dirY * r2} Q${lx},${ty} ${lx + r2},${ty} L${m.x},${ty}`, COL.opus, true, { link: true, arrows: true, label: { x: m.x - 8, y: ty - 4, anchor: "end", text } });
+        // ラベルは、折れ線の通り道（lx）と重ならない時だけ出す（メインの左の余白が狭い幅だと、左の列のカードにはみ出す）
+        const tw = [...text].reduce((w, ch) => w + (ch.charCodeAt(0) < 256 ? 5.8 : 9.5), 0);
+        const fits = m.x - 8 - tw > lx + 8;
+        add(id, `M${a.x + a.w},${sy} L${lx - r2},${sy} Q${lx},${sy} ${lx},${sy + dirY * r2} L${lx},${ty - dirY * r2} Q${lx},${ty} ${lx + r2},${ty} L${m.x},${ty}`, COL.opus, true, { link: true, arrows: true, label: fits ? { x: m.x - 8, y: ty - 4, anchor: "end", text } : null });
       };
       elbow("adv", a.y + 34, lane - 5, m.y + m.h * 0.28, "advisor");
       elbow("cons", a.y + 56, lane + 5, m.y + m.h * 0.5, "相談役");
