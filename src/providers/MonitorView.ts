@@ -26,7 +26,7 @@ import { collectPlan, PlanInfo } from "../data/plan";
 import { computeAutoLimits, AutoLimits } from "../data/autolimit";
 import { collectBgTasks, BgTask } from "../data/bgtasks";
 import { fetchUsdJpy } from "../data/fxrate";
-import { fetchRealUsage, RealUsage } from "../data/realusage";
+import { fetchRealUsage, mergeQuota, QuotaSnapshot, RealUsage } from "../data/realusage";
 import { probeAll, ProbeResult } from "../data/mcpprobe";
 import { classifyTransition } from "../data/mcpstatus";
 import { autoContextWindow } from "../data/models";
@@ -58,6 +58,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
   private realUsage?: RealUsage;
   private realAtMs = 0;
   private realInFlight = false;
+  private realTriedAtMs = 0; // 失敗が続いても60秒に1回しか取りに行かない
   private mcpProbe: Record<string, ProbeResult> = {};
   private mcpProbeAtMs = 0;
   private mcpProbing = false;
@@ -89,10 +90,10 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
   private notifiedSkills = new Set<string>(); // skill提案の重複通知防止
   private routing?: RoutingLog;
   /**
-   * 直近の再描画で決まった5時間枠の使用率とリセット時刻。Flow パネルが読む。
-   * pct5h は実測（OAuth）があればそれ、無ければ推定。Monitor パネルが一度も開かれていないと null のまま。
+   * 直近の再描画で決まった5時間枠の使用率とリセット時刻。
+   * pct5h は実測（OAuth）があればそれ、無ければ推定。Monitor パネルが一度も開かれていないと null のまま（Flow は currentQuota を使う）。
    */
-  public quota5h: { pct5h: number | null; reset5hAt: number | null; src: string; pctWeekly: number | null; resetWeeklyAt: number | null; atMs: number } | null = null;
+  private quota5h: QuotaSnapshot | null = null;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -237,8 +238,9 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
       .get<boolean>("useOAuthUsage", false);
     if (!enabled) return undefined;
     const now = Date.now();
-    if (!this.realInFlight && (!this.realUsage || now - this.realAtMs > 60 * 1000)) {
+    if (!this.realInFlight && now - this.realTriedAtMs > 60 * 1000 && (!this.realUsage || now - this.realAtMs > 60 * 1000)) {
       this.realInFlight = true;
+      this.realTriedAtMs = now;
       fetchRealUsage(dir)
         .then((r) => {
           if (r) {
@@ -252,6 +254,11 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
         });
     }
     return this.realUsage;
+  }
+
+  /** Flow パネル用。Monitor 画面を一度も開いていなくても、実測（設定ON時）を取りに行く */
+  currentQuota(): QuotaSnapshot {
+    return mergeQuota(this.ensureRealUsage(resolveClaudeDir()), this.quota5h, resolveResets(), Date.now());
   }
 
   /** USD/JPY を取得（設定優先・6h キャッシュ・非同期で取れたら再描画）。 */
@@ -997,6 +1004,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
       await cfg.update("useOAuthUsage", false, vscode.ConfigurationTarget.Global);
       this.realUsage = undefined;
       this.realAtMs = 0;
+      this.realTriedAtMs = 0;
       this.refresh();
     } else {
       await this.handleEnableOAuthUsage(); // 同意→ON
@@ -1023,6 +1031,7 @@ export class MonitorViewProvider implements vscode.WebviewViewProvider {
         .update("useOAuthUsage", true, vscode.ConfigurationTarget.Global);
       this.realUsage = undefined; // 即取得させる
       this.realAtMs = 0;
+      this.realTriedAtMs = 0;
       this.refresh();
     }
   }

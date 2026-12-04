@@ -1,8 +1,8 @@
 {
   "name": "claude-monitor",
   "displayName": "Claude Monitor",
-  "description": "Claude Code の使用量 / コンテキスト / ワークフロー / バックグラウンド / MCP をサイドバーで監視（ローカル中心・外部送信は為替レート取得と任意のOAuth使用量API取得のみ）",
-  "version": "0.22.3",
+  "description": "Claude Code の使用量 / コンテキスト / ワークフロー / バックグラウンド / MCP をサイドバーで監視（ローカル中心・外部送信は為替レート取得と任意のOAuth使用量API取得、タスク管理の Jira 読み取り（トークン登録時のみ）と、更新ボタンを押した時の Claude Code 経由の読み取り）",
+  "version": "0.26.2",
   "publisher": "cutetora",
   "private": false,
   "license": "MIT",
@@ -40,6 +40,11 @@
           "type": "webview",
           "id": "claudeMonitor.flow",
           "name": "Flow"
+        },
+        {
+          "type": "webview",
+          "id": "claudeMonitor.task",
+          "name": "Task"
         }
       ]
     },
@@ -52,6 +57,15 @@
       {
         "command": "claudeMonitor.setupClaudeCodeTodo",
         "title": "Claude Monitor: Claude Code連携をセットアップ (TODO追加)"
+      },
+      {
+        "command": "claudeMonitor.openTasks",
+        "title": "Claude Monitor: タスク管理を開く",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "claudeMonitor.tasksJiraToken",
+        "title": "Claude Monitor: Jira API トークンを登録"
       }
     ],
     "menus": {
@@ -59,6 +73,16 @@
         {
           "command": "claudeMonitor.refresh",
           "when": "view == claudeMonitor.view",
+          "group": "navigation"
+        },
+        {
+          "command": "claudeMonitor.openTasks",
+          "when": "view == claudeMonitor.view",
+          "group": "navigation"
+        },
+        {
+          "command": "claudeMonitor.openTasks",
+          "when": "view == claudeMonitor.task",
           "group": "navigation"
         }
       ]

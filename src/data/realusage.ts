@@ -90,6 +90,37 @@ function parseResetMs(v: unknown): number | null {
   return Number.isNaN(t) ? null : t;
 }
 
+/** Flow パネルと定期実施が読む、5時間枠と週間枠の使用率とリセット時刻 */
+export interface QuotaSnapshot {
+  pct5h: number | null;
+  reset5hAt: number | null;
+  src: string;
+  pctWeekly: number | null;
+  resetWeeklyAt: number | null;
+  atMs: number;
+}
+
+/** 実測を優先し、無い項目は base（Monitor の直近の計算）。どちらも無ければ手動設定のリセット時刻だけ返す */
+export function mergeQuota(
+  real: RealUsage | undefined,
+  base: QuotaSnapshot | null,
+  manual: { reset5hAt: number; resetWeeklyAt: number },
+  now: number
+): QuotaSnapshot {
+  const five = real?.fiveHour && real.fiveHour.utilization >= 0 ? real.fiveHour : null;
+  const week = real?.sevenDay && real.sevenDay.utilization >= 0 ? real.sevenDay : null;
+  const from = base ?? { pct5h: null, reset5hAt: manual.reset5hAt || null, src: "manual", pctWeekly: null, resetWeeklyAt: manual.resetWeeklyAt || null, atMs: now };
+  if (!real || (!five && !week)) return from;
+  return {
+    pct5h: five?.utilization ?? from.pct5h,
+    reset5hAt: five?.resetsAtMs ?? from.reset5hAt,
+    src: five ? "real" : from.src,
+    pctWeekly: week?.utilization ?? from.pctWeekly,
+    resetWeeklyAt: week?.resetsAtMs ?? from.resetWeeklyAt,
+    atMs: real.fetchedAt,
+  };
+}
+
 export function parseWindow(o: unknown): RealUsageWindow | null {
   if (!o || typeof o !== "object") return null;
   const r = o as { utilization?: unknown; resets_at?: unknown };

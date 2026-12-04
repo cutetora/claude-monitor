@@ -4,6 +4,7 @@ import { FlowViewProvider } from "./providers/FlowView";
 import { ClaudeWatcher } from "./watch";
 import { resolveClaudeDir } from "./data/paths";
 import { setupClaudeCodeTodo } from "./setupIntegration";
+import { registerTasks } from "./tasks/panel";
 
 export function activate(context: vscode.ExtensionContext) {
   // 枠消化の履歴は globalStorage に貯める（拡張の再インストールで消えない領域）
@@ -17,8 +18,8 @@ export function activate(context: vscode.ExtensionContext) {
     )
   );
 
-  // Flow パネル（今のセッションの枝分かれ表示）。5時間枠の % は Monitor 側の計算を借りる
-  const flow = new FlowViewProvider(context.extensionUri, () => provider.quota5h);
+  // Flow パネル（今のセッションの枝分かれ表示）。5時間枠の % とリセット時刻は Monitor 側から借りる
+  const flow = new FlowViewProvider(context.extensionUri, () => provider.currentQuota());
   context.subscriptions.push({ dispose: () => flow.dispose() });
   context.subscriptions.push(vscode.window.registerWebviewViewProvider(FlowViewProvider.viewType, flow));
   context.subscriptions.push(
@@ -38,6 +39,8 @@ export function activate(context: vscode.ExtensionContext) {
       setupClaudeCodeTodo(context)
     )
   );
+
+  registerTasks(context, resolveClaudeDir());
 
   const debounceMs = vscode.workspace
     .getConfiguration("claudeMonitor")

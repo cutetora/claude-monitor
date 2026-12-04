@@ -796,7 +796,7 @@
       row.querySelector("b").textContent = pct == null ? Math.round(share * 100) + "%" : Math.round(share * pct) + "%";
     }
     $("resetIn").textContent = w.resetAt ? dur(w.resetAt - now).replace("h", "h ").replace("m", "m ") : "—";
-    $("usageNote").textContent = pct == null ? "Monitor パネルを開くと使用率が出る。今は比率だけ" : w.src === "real" ? "使用率は実測。内訳はログからの推定" : "使用率も内訳も推定";
+    $("usageNote").textContent = pct == null ? "使用率は取得中か未設定（Monitor を開くと推定が出る）。今は比率だけ" : w.src === "real" ? "使用率は実測。内訳はログからの推定" : "使用率も内訳も推定";
     $("sb5").textContent = pct == null ? "—" : Math.round(pct) + "%";
     // 1週間の枠（小さいドーナツ。内訳は出さない）
     const wp = w.pctWeekly, WC = 2 * Math.PI * 17, wv = $("wkVal");
